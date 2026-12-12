@@ -25,7 +25,9 @@
 
 ## Overview
 
-**Robin-World** is a unified spatial foundation model that connects **world simulation**, **3D geometry**, **camera perception**, and **spatial reasoning** within a single shared architecture. Rather than treating visual generation, geometric estimation, and multimodal understanding as isolated models, Robin-World couples a 33B causal **H3** video diffusion transformer with a unified **Qwen3-VL** understanding backbone through shared geometric predictions.
+> **First Unified Generation-and-Understanding Spatial Foundation Model on 33B H3** — Robin-World is the first unified model built on the 33B H3 architecture to bridge both visual generation and spatial understanding, extending H3 beyond pure video synthesis into bidirectional **world simulation**, **dense 3D geometry**, **camera perception**, and **Chain of Geometric Thought (CoGT)** spatial reasoning.
+
+**Robin-World** couples a 33B causal **H3** video diffusion transformer with a unified **Qwen3-VL** understanding backbone through shared geometric predictions, connecting all four spatial capabilities within a single model.
 
 ### Key Highlights
 
