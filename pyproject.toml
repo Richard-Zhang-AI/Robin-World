@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "robin-world"
+version = "1.0.0"
+description = "Robin-World (SolarWM-H3): Unified 33B Stage2+Memory World Model with Routed Understanding & Geometry Experts"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "Apache-2.0"}
+dependencies = [
+  "torch>=2.4.0",
+  "numpy>=1.26.0",
+  "scipy>=1.11.0",
+  "pillow>=10.0.0",
+  "safetensors>=0.4.3",
+  "diffusers>=0.40.0",
+  "addict>=2.4.0",
+  "omegaconf>=2.3.0",
+  "timm>=1.0.0",
+  "einops>=0.7.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["robin_world*"]

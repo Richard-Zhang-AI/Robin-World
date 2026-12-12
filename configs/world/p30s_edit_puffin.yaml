@@ -1,0 +1,13 @@
+# Camera-edit fine-tune of P30-S on clean Puffin data only (no OmniWorld: its third-person character is entangled with
+# the camera motion and often blurred). Store: Puffin-Traj phase 1 + phase 2 (+ cross_view pairs once prepared),
+# held-out val = zips 282/284.
+#   python scripts/build_mix_store.py --out $JEPA_ASSETS/data/store_edit_puffin \
+#       --src $JEPA_ASSETS/data/store_puffin_traj:0.17 --src $JEPA_ASSETS/data/store_puffin_traj_b:0.83 \
+#       --val-src $JEPA_ASSETS/data/store_puffin_traj_val
+base: p30s_edit.yaml
+paths:
+  store_root: ${JEPA_ASSETS}/data/store_edit_puffin
+data:
+  store_root: ${JEPA_ASSETS}/data/store_edit_puffin
+runtime:
+  output_dir: ${JEPA_RUNS}/p30s_edit_puffin

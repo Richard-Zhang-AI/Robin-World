@@ -1,0 +1,21 @@
+# P20: trajectory-conditioned predictor post-training (no H3; plain 8-GPU data parallel).
+base: base.yaml
+action: train
+train:
+  stage: p20
+  max_steps: 20000
+  micro_batch_size: 4
+  gradient_accumulation_steps: 1
+  lr_predictor: 1.0e-5
+  lr_adapters: 1.0e-4
+  warmup_steps: 500
+  # state loss on the planes up to frame 34 first, growing to the whole trajectory over 30 % of training
+  horizon_start_frame: 34
+  horizon_ramp_fraction: 0.3
+  save_every: 500
+  eval_every: 500
+  eval_samples: 64
+data:
+  num_workers: 6
+runtime:
+  output_dir: ${JEPA_RUNS}/p20_predictor

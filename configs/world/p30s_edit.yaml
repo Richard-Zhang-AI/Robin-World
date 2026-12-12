@@ -1,0 +1,32 @@
+# Camera-edit fine-tune of the discrete-observation branch (stage 2 / P30-S continuation).
+# Data: Puffin-Traj clips (exact rotation / zoom schedules, hold-move-hold like the target-camera front end)
+# mixed 50:50 with the OmniWorld-Game store (dynamic scenes, continuous modelling), see scripts/build_mix_store.py.
+# Init: the step-030500 P30-S checkpoint (predictor + state bridges + camera/time adapters), fresh optimizer.
+#   python scripts/build_mix_store.py --out $JEPA_ASSETS/data/store_edit_mix \
+#       --src $JEPA_ASSETS/data/store_omniworld_game:0.5 --src $JEPA_ASSETS/data/store_puffin_traj:0.5 \
+#       --val-src $JEPA_ASSETS/data/store_puffin_traj_val
+#   P30S_CKPT=.../p30s_joint_sparse_b200/checkpoints/step-030500 scripts/launch.sh 8 train --config configs/p30s_edit.yaml
+base: p30s_joint_sparse.yaml
+paths:
+  store_root: ${JEPA_ASSETS}/data/store_edit_mix
+data:
+  store_root: ${JEPA_ASSETS}/data/store_edit_mix
+train:
+  max_steps: 6000
+  warmup_steps: 200
+  lr_predictor: 1.0e-5
+  lr_adapters: 1.0e-4
+  lr_bridges: 1.0e-4
+  save_every: 500
+  eval_every: 500
+  eval_samples: 16
+  init_bridges_from: ${P30S_CKPT}
+  init_predictor_from: ${P30S_CKPT}
+render:
+  queries_per_sample: 2
+  stratified: true
+  all_frames: true
+  # eval on frames after the move has finished (hold-move-hold targets are reached by t ~ 100)
+  eval_frames: [51, 102, 128, 153]
+runtime:
+  output_dir: ${JEPA_RUNS}/p30s_edit

@@ -1,0 +1,155 @@
+{
+  "release_name": "robin_world_v1_20261206",
+  "architecture": {
+    "backbone": "SolarWM-h3-33B-stage2-memory-merged (pure LoRA-free BF16, 33B)",
+    "vae": "SolarWM-h3-33B-bid-stage0p5-158f (24x temporal-spatial VAE)",
+    "understanding_branch": "Qwen3-VL + fused layers 50..63 / DINOv3 / DA3 + routed layers 0..49 & vision LoRA (rank=64)",
+    "geometry_branch": "50-block routed DenseStream LoRA (rank=64, alpha=64.0, 605 BF16 tensors, 333,311,744 params)",
+    "isolation_guarantee": "Geometry LoRAs remain in DenseStream geometry_route() slots and are NEVER merged into the frozen 33B DiT; generation_route() has max_abs_diff == 0.0."
+  },
+  "weights": {
+    "backbone_dir": "backbone/SolarWM-h3-33B-stage2-memory-merged",
+    "vae_dir": "backbone/SolarWM-h3-33B-stage2-memory-merged/vae",
+    "silence_latents": "backbone/support/h3_silence_153_158_170.safetensors",
+    "understanding_checkpoint": {
+      "path": "understanding/imago_understanding_final_merged.pt",
+      "sha256": "dc0613b7bc9a816c989ba97b3f45ff1f4225825062ff9a20941ad38d1891c4e5"
+    },
+    "geometry_slots": {
+      "dense_e2e_640": {
+        "path": "geometry/dense_e2e_640.safetensors",
+        "source_checkpoint": "stagei_step-0260.ema.safetensors",
+        "sha256": "c7279dc8be5a0c8bea2fa30b32e5327328ad1d71677999ef6be790789ce74c0f",
+        "num_tensors": 605,
+        "num_params": 333311744,
+        "dtype": "bfloat16",
+        "inference_mode": "1-NFE deterministic posterior mean E2E at 640x864 (t=0.0, linear metric depth [0.4m, 6.2m] <-> [0.9, 0.1], DSINE normals; default TTA=flip2)"
+      },
+      "dense_flow20_video": {
+        "path": "geometry/dense_flow20_video.safetensors",
+        "source_checkpoint": "stagec_step-0400.ema.safetensors",
+        "sha256": "6ec92aa8c28799bfb8eca9fffbfd8515cd995f6ff1d13a3d6e3d31332872bfcd",
+        "num_tensors": 605,
+        "num_params": 333311744,
+        "dtype": "bfloat16",
+        "inference_mode": "Euler flow matching (shift=3.0, recommended default steps=10 [1.81x faster than 20-step], 20-step Gate 5 reference also verified) for multi-frame T=8 video geometry & Perspective Field (camera, depth, normal)"
+      }
+    },
+    "discrete_world_modules": {
+      "predictor": {
+        "path": "world/predictor.pt",
+        "sha256": "d5fee836b6ecaeaf5197fc2d8b86e6d3e24d0a0ea66242026ae95eaaf8a6cbb6"
+      },
+      "bridges": {
+        "path": "world/bridges.pt",
+        "sha256": "71a43ca5b6001efea030329c30c59c5f1225cb4dfa805520259a1a5112690d3a"
+      },
+      "pc_bridge": {
+        "path": "world/pc_bridge.pt",
+        "sha256": "548f018572db8a2f477462b13be97480de53a8af658bc12f545ebe65bde07f6c"
+      }
+    },
+    "bullet_time": {
+      "mode": "freeze-observed (ObservedSurfaceReadout + visible_surface_reprojection)",
+      "extra_checkpoints": "None (0 extra LoRA/head params; shares Stage2+Memory 33B + 24x VAE)"
+    }
+  },
+  "environment_contract": {
+    "generation_and_layer50": {
+      "transformers_version": "5.12.1",
+      "rule": "Extract Layer-50 conditioning prefixes with experts_disabled() under transformers==5.12.1."
+    },
+    "understanding_and_vfov": {
+      "transformers_version": "4.57.5",
+      "rule": "Run CoGT / vFoV / spatial QA via load_merged_understanding() under transformers==4.57.5."
+    }
+  },
+  "benchmarks": {
+    "wbench_158_v19_sota": {
+      "profile": "h3_v18_sota",
+      "Navi": 88.4,
+      "Geom": 96.0,
+      "Bg": 93.5,
+      "Subj": 91.8,
+      "Aesth": 63.4,
+      "Imag": 66.9,
+      "Flick": 93.1,
+      "Dyn": 98.1,
+      "Smooth": 97.2,
+      "Qual": 81.2,
+      "Plaus": 62.8
+    },
+    "nyuv2_654_fp64_ms4": {
+      "AbsRel": 0.0278,
+      "delta1": 0.9871,
+      "Rel_P": 0.0337,
+      "delta1_P": 0.9844,
+      "Mean_deg": 12.32,
+      "Med_deg": 6.22,
+      "a11_25": 67.98,
+      "a30": 89.32,
+      "gt90": 0.50
+    },
+    "stagec_flow20_5ds_479": {
+      "eth3d_dslr_mean_deg": 8.01,
+      "arkitscenes_mean_deg": 13.56,
+      "tartanair_ground_mean_deg": 14.57,
+      "virtual_kitti2_mean_deg": 16.08,
+      "nyuv2_labeled_mean_deg": 15.21,
+      "arkit_sealed_6visit_t8_latitude_deg": 3.3164
+    },
+    "bullet_time_8cases_v36_v37": {
+      "stock_return_mae": 27.091,
+      "stock_return_psnr": 15.658,
+      "stock_bg_reproj_mae": 34.879,
+      "freeze_raw_return_mae": 6.656,
+      "freeze_raw_return_psnr": 27.093,
+      "freeze_raw_bg_reproj_mae": 8.717,
+      "freeze_final_return_mae": 0.0,
+      "freeze_final_return_psnr": 168.13,
+      "freeze_final_bg_reproj_mae": 1.535
+    },
+    "camera_3x2k": {
+      "megadepth2k_blend_geo": {"mean_auc1": 60.28, "roll_err": 0.25, "pitch_err": 0.93, "vfov_err": 1.30},
+      "megadepth2k_direct": {"mean_auc1": 57.65, "roll_err": 0.28, "pitch_err": 1.04, "vfov_err": 1.47},
+      "tartanair_blend_geo": {"mean_auc1": 87.02, "roll_err": 0.20, "pitch_err": 0.39, "vfov_err": 0.00},
+      "tartanair_direct": {"mean_auc1": 85.03, "roll_err": 0.21, "pitch_err": 0.48, "vfov_err": 0.00},
+      "lamar2k_nt_sym": {"mean_auc1": 83.48, "roll_err": 0.25, "pitch_err": 0.50, "vfov_err": 0.29},
+      "lamar2k_direct": {"mean_auc1": 64.12, "roll_err": 0.28, "pitch_err": 0.59, "vfov_err": 1.58}
+    },
+    "spatial_qa": {
+      "cvbench_2638": {"direct_official_pct": 86.65, "cogt_official_pct": 86.95},
+      "blink_protected600": {"direct_pct": 65.67, "cogt_pct": 66.67},
+      "mmsi_1000": {"direct_pct": 33.20, "cogt_pct": 32.10},
+      "vsi_5130_32f": {
+        "direct_micro_pct": 63.37,
+        "direct_macro_pct": 61.78,
+        "cogt_micro_pct": 66.49,
+        "cogt_macro_pct": 64.51
+      }
+    },
+    "discrete_observation_queries_64scenes": {
+      "re10k_24scenes_72queries": {"psnr": 16.952, "ssim": 0.6884, "steps": 4},
+      "puffin_traj_24scenes_72queries": {"psnr": 17.106, "ssim": 0.6747, "steps": 4},
+      "worldmodelbench_16scenes_64queries": {"psnr": 34.238, "ssim": 0.9557, "steps": 4},
+      "worldmodelbench_350cases_total": 8.45,
+      "worldmodelbench_350cases_breakdown": {
+        "instruction": 1.65,
+        "framewise": 0.93,
+        "temporal": 0.94,
+        "newton": 1.00,
+        "mass": 0.96,
+        "fluid": 1.00,
+        "penetration": 0.97,
+        "gravity": 1.00
+      }
+    }
+  },
+  "verification_gates": {
+    "gate1_sha256_and_schema": "PASSED (605 BF16 tensors / 333,311,744 params)",
+    "gate2_generation_route_zero_drift": "PASSED (max_abs_diff == 0.0000000000 for both slots)",
+    "gate3_layer50_prefix_consistency": "PASSED (max_abs_diff == 0.0000000000, tags_equal=True)",
+    "gate4_nyuv2_654_fp64": "PASSED (base1/flip2/ms4 exact match; reports/gate4_nyu654.json)",
+    "gate5_flow20_5ds_and_t8": "PASSED (479 frames + 18 T=8 clips exact match; reports/gate5_stagec.json)"
+  }
+}

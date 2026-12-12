@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.DS_Store
+*.pt
+*.pth
+*.safetensors
+reports/gate*_eval/
+reports/logs_gate*/
+visualizations/
+dashboard/assets/

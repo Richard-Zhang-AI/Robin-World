@@ -1,0 +1,22 @@
+# P30: predicted-state joint training initialised from P10 bridges and P20 predictor.
+base: base.yaml
+action: train
+train:
+  stage: p30
+  max_steps: 5000
+  micro_batch_size: 1
+  gradient_accumulation_steps: 4
+  lr_predictor: 1.0e-5
+  lr_adapters: 1.0e-4
+  lr_bridges: 1.0e-4
+  lambda_state: 1.0
+  oracle_prob_start: 0.5
+  oracle_decay_fraction: 0.1
+  warmup_steps: 200
+  save_every: 250
+  eval_every: 250
+  eval_samples: 8
+  init_bridges_from: ${P10_CKPT}
+  init_predictor_from: ${P20_CKPT}
+runtime:
+  output_dir: ${JEPA_RUNS}/p30_joint

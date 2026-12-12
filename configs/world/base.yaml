@@ -1,0 +1,63 @@
+# Shared defaults. Every path comes from the environment (see configs/paths.env.example);
+# an unset variable is an error, never a silent empty path.
+schema: jepa_solarwm.run.v1
+
+paths:
+  solarwm_src: ${SOLARWM_SRC}
+  vjepa2_root: ${VJEPA2_ROOT}
+  h3_model_root: ${H3_MODEL_ROOT}
+  stage0p5_checkpoint: ${STAGE0P5_CKPT}
+  stage0p5_weight_source: ema
+  h3_silence_path: ${H3_SILENCE_PATH:-}
+  vjepa_b_checkpoint: ${VJEPA_B_CKPT}
+  vjepa_g_checkpoint: ${VJEPA_G_CKPT}
+  store_root: ${JEPA_STORE}
+  run_root: ${JEPA_RUNS}
+
+h3:
+  lora_mode: separate
+  attention_backend: native
+  activation_checkpointing: true
+  fsdp_shard_group: world
+  sequence_parallel_size: 2
+  num_inference_steps: 30
+  video_shift: 12.0
+  audio_shift: 3.0
+
+jepa:
+  context_mode: video_dup
+  context_source: cache
+  predictor_init: pretrained
+  camera_hidden: 256
+  time_hidden: 128
+  use_plucker: true
+
+bridge:
+  enabled: true
+  aligned_layers: [0, 5, 10, 15, 20, 25, 30, 35, 40, 45]
+  xattn_layers: [9, 19, 29, 39]
+  hint_dim: 768
+  xattn_dim: 256
+  xattn_heads: 4
+  xattn_planes: 4
+  read_scope: local
+  timestep_modulation: true
+  xattn_checkpoint: true
+
+data:
+  store_root: ${JEPA_STORE}
+  index: index.jsonl
+  num_workers: 2
+  require_target_kind: real_rgb
+
+train:
+  betas: [0.9, 0.95]
+  eps: 1.0e-8
+  weight_decay: 0.01
+  grad_clip: 1.0
+  ema_decay: 0.999
+  lambda_state: 1.0
+  context_loss_weight: 0.1
+  keep_last: 3
+  log_every: 10
+  audit_frozen_every: 500

@@ -1,0 +1,16 @@
+# P10: oracle-state bridge upper bound (bridges only; checkpoints are oracle_only=true).
+# Logical global batch = dp_world * 1 * grad_accum (8 GPUs, SP=2 -> 4 * 4 = 16).
+base: base.yaml
+action: train
+train:
+  stage: p10
+  max_steps: 3000
+  micro_batch_size: 1
+  gradient_accumulation_steps: 4
+  lr_bridges: 1.0e-4
+  warmup_steps: 200
+  save_every: 250
+  eval_every: 250
+  eval_samples: 8
+runtime:
+  output_dir: ${JEPA_RUNS}/p10_oracle

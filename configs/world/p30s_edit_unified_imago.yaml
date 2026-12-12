@@ -1,0 +1,10 @@
+# Unified Imago World + Bullet-Time + Multi-View 3D Reconstruction Store:
+# Combines OmniWorld 3D human/character action trajectories (25%) + Puffin-Traj continuous 3D camera trajectories (35%)
+# + Puffin-xview/Puffin-360 multi-view scene groups (40%).
+base: p30s_edit_puffin.yaml
+paths:
+  store_root: ${JEPA_ASSETS}/data/store_unified_imago_world_bt_mv
+data:
+  store_root: ${JEPA_ASSETS}/data/store_unified_imago_world_bt_mv
+runtime:
+  output_dir: ${JEPA_RUNS}/p30s_edit_unified_imago

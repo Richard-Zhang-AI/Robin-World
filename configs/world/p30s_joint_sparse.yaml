@@ -1,0 +1,25 @@
+# P30-S (stage 2): predicted-state joint training on sparse queries, from P10-S bridges and the plane-causal
+# P20 predictor (configs/p20_predictor_causal.yaml). Several observations per trajectory (stratified over
+# frames 1..157, full horizon); the predicted state is computed once per sample and shared by all of them, and
+# each observation is its own H3 forward and backward.
+base: p30_joint.yaml
+h3:
+  sequence_parallel_size: 1
+jepa:
+  temporal_causal: true
+render:
+  mode: sparse
+  all_frames: true
+  queries_per_sample: 2
+  stratified: true
+  eval_frames: [17, 51, 60, 102, 128, 153]
+train:
+  max_steps: 8000
+  gradient_accumulation_steps: 2
+  save_every: 500
+  eval_every: 500
+  eval_samples: 16
+  init_bridges_from: ${P10S_CKPT}
+  init_predictor_from: ${P20_CKPT}
+runtime:
+  output_dir: ${JEPA_RUNS}/p30s_joint_sparse

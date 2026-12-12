@@ -1,0 +1,25 @@
+{
+  "profile_name": "h3_v18_sota",
+  "benchmark_tag": "robin_world_v19_sota",
+  "backbone": "SolarWM-h3-33B-stage2-memory-merged",
+  "vae": "SolarWM-h3-33B-bid-stage0p5-158f",
+  "understanding": "imago_understanding_final_merged.pt",
+  "prompt_mode": "balanced_v5",
+  "cam_profile": "h3_v4_balanced",
+  "rollout": {
+    "nfe_per_chunk": 4,
+    "chunk_latents": 5,
+    "video_shift": 12.0,
+    "audio_shift": 3.0,
+    "anchor_time": 0.999,
+    "fps": 24,
+    "resolution": [384, 672],
+    "memory_top_k": 5,
+    "recent_kv_chunks": 5
+  },
+  "camera_convention": {
+    "pose_format": "OpenCV c2w (X right, Y down, Z forward, det(R)=+1)",
+    "intrinsics": "WAN_FIXED normalized",
+    "conditioning": "logd4"
+  }
+}
