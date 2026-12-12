@@ -165,3 +165,27 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: f.read(8 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def ensure_understanding_checkpoint(pt_path: str | Path) -> Path:
+    """Return ``pt_path``; if missing, reassemble from ``.part*`` chunks (for >50GB Hub split)."""
+    target = Path(pt_path)
+    if target.is_file():
+        return target
+    parts = sorted(target.parent.glob(f"{target.name}.part*"))
+    if not parts:
+        raise FileNotFoundError(
+            f"Missing understanding checkpoint {target} (and no {target.name}.part* chunks found)."
+        )
+    tmp_path = target.with_name(f".{target.name}.assembling")
+    print(f"[Robin-World] Reassembling {len(parts)} chunks into {target} ...", flush=True)
+    with tmp_path.open("wb") as out_f:
+        for part in parts:
+            with part.open("rb") as in_f:
+                while True:
+                    buf = in_f.read(32 << 20)
+                    if not buf:
+                        break
+                    out_f.write(buf)
+    tmp_path.replace(target)
+    return target

@@ -75,6 +75,11 @@ export ROBIN_RELEASE_ROOT=$(pwd)/weights
 export ROBIN_DATA_ROOT=/path/to/benchmarks  # optional, for evaluation suites
 ```
 
+> **Note on `understanding/imago_understanding_final_merged.pt`**: Because Hugging Face enforces a 50 GB per-file limit, the 68 GiB understanding checkpoint is hosted as four split parts (`imago_understanding_final_merged.pt.part00`–`part03`). Any `robin_world` entrypoint (or `scripts/verify_gates_1_to_3.py`) will automatically reassemble it on first load, or you may concatenate manually:
+> ```bash
+> cat weights/understanding/imago_understanding_final_merged.pt.part* > weights/understanding/imago_understanding_final_merged.pt
+> ```
+
 ### 3. Dual `transformers` Environment Contract
 
 Because the Layer-50 conditioning extractor and the CoGT evaluation stack rely on distinct `transformers` releases, keep two lightweight environments (or switch via `PYTHONPATH`):

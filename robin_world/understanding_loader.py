@@ -9,7 +9,7 @@ from typing import Any
 import torch
 import torch.nn as nn
 
-from .config import ensure_runtime_paths, resolve_release_paths
+from .config import ensure_runtime_paths, ensure_understanding_checkpoint, resolve_release_paths
 
 
 def load_merged_understanding(
@@ -34,7 +34,8 @@ def load_merged_understanding(
     from jepa_solarwm.understanding.model import GeometryFeatureEncoder, GeometryMerger, H3Understanding
     from jepa_solarwm.understanding.teacher import GeometryTeacher
 
-    pkg = torch.load(str(pt_path), map_location="cpu", weights_only=False, mmap=True)
+    pt_file = ensure_understanding_checkpoint(pt_path)
+    pkg = torch.load(str(pt_file), map_location="cpu", weights_only=False, mmap=True)
     cfg = pkg["config"]
     rel = resolve_release_paths(release_root=release_root)
     h3_dir = Path(h3_root or os.environ.get("ROBIN_H3_TEXT_ROOT") or rel.h3_text_root)

@@ -18,7 +18,7 @@ from typing import Any
 import torch
 from PIL import Image
 
-from .config import ReleasePaths, ensure_runtime_paths, resolve_release_paths
+from .config import ReleasePaths, ensure_runtime_paths, ensure_understanding_checkpoint, resolve_release_paths
 
 
 def assert_transformers_version(expected_prefix: str, context: str) -> str:
@@ -52,7 +52,8 @@ def load_qwen_for_generation(
     from jepa_solarwm.understanding.model import H3Understanding
 
     h3_dir = Path(h3_text_root) if h3_text_root is not None else rel.h3_text_root
-    pkg = torch.load(str(rel.understanding_pt), map_location="cpu", weights_only=False, mmap=True)
+    und_pt = ensure_understanding_checkpoint(rel.understanding_pt)
+    pkg = torch.load(str(und_pt), map_location="cpu", weights_only=False, mmap=True)
     cfg = pkg["config"]
 
     qwen_cfg = Qwen3VLConfig.from_pretrained(str(h3_dir / "text_encoder"))

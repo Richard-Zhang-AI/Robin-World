@@ -28,6 +28,7 @@ from robin_world.config import (
     EXPECTED_GEOMETRY_TENSORS,
     EXPECTED_SHA256,
     ensure_runtime_paths,
+    ensure_understanding_checkpoint,
     resolve_release_paths,
     sha256_file,
 )
@@ -35,6 +36,7 @@ from robin_world.understanding import encode_layer50_prefix, load_qwen_for_gener
 
 
 def run_gate1(paths) -> dict:
+    ensure_understanding_checkpoint(paths.understanding_pt)
     checks = {
         "dense_e2e_640": paths.dense_e2e_640,
         "dense_flow20_video": paths.dense_flow20_video,
