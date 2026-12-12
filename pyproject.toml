@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "robin-world"
 version = "1.0.0"
-description = "Robin-World (SolarWM-H3): Unified 33B Stage2+Memory World Model with Routed Understanding & Geometry Experts"
+description = "Robin-World: Unifying 3D Spatial Reasoning and World Simulation"
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "Apache-2.0"}

@@ -25,35 +25,42 @@
 
 ## Overview
 
-**Robin-World** is a unified spatial foundation model that connects **camera perception**, **3D geometry**, **spatial reasoning**, and **world simulation** within a single shared architecture. Rather than treating geometric estimation, multimodal understanding, and visual generation as isolated models, Robin-World couples a unified visual-language backbone (**Qwen3-VL**) with a 33B causal video diffusion transformer (**SolarWM-H3**) equipped with separate RGB and dense-geometry output heads.
+**Robin-World** is a unified spatial foundation model that connects **world simulation**, **3D geometry**, **camera perception**, and **spatial reasoning** within a single shared architecture. Rather than treating visual generation, geometric estimation, and multimodal understanding as isolated models, Robin-World couples a 33B causal **H3** video diffusion transformer with a unified **Qwen3-VL** understanding backbone through shared geometric predictions.
 
 ### Key Highlights
 
-- **Shared Geometric Interface**: Jointly predicts **perspective fields** ($F$), **inverse depth** ($\rho$), and **surface normals** ($N$), supporting uncalibrated 3D point-map lifting and multi-frame ($T{=}8$) video geometry within one generator.
-- **Chain of Geometric Thought (CoGT)**: Feeds self-generated dense geometric maps back to the language model via spatial-grounded fusion (`SGF`) as explicit 3D evidence, and applies residual-gated camera-field fitting for orientation refinement—achieving **36/36 #1** across MegaDepth, TartanAir, and LaMAR.
+- **Unified Generation & Geometry**: Built on a shared 33B **H3** DiT backbone with separate RGB and dense-geometry output heads, jointly predicting **perspective fields** ($F$), **inverse depth** ($\rho$), and **surface normals** ($N$) for uncalibrated 3D point-map lifting and multi-frame ($T{=}8$) video geometry.
 - **Decoupled Camera & Physical-Time World Simulation**: Conditions generation on a **V-JEPA 2.1** predictive feature state $Z$ with independent camera and physical-time queries, enabling 4-step causal 24 fps navigation rollouts (**88.4** Navi. / **96.0** Geom. on WBench, **8.45** on WorldModelBench), non-sequential discrete viewpoint jumps, closed-loop camera feedback, and zero-parameter **Bullet-Time** (`freeze-observed`) synthesis.
+- **Chain of Geometric Thought (CoGT)**: Feeds self-generated dense geometric maps back into the understanding branch via spatial-grounded fusion (`SGF`) as explicit 3D evidence, and applies residual-gated camera-field fitting for orientation refinement—achieving **36/36 #1** across MegaDepth, TartanAir, and LaMAR.
 
 ---
 
-## Architecture & Model Zoo
+## Architecture & Model Weights
 
 <div align="center">
   <img src="assets/architecture.png" alt="Robin-World Architecture" width="100%" />
 </div>
 
-### Released Checkpoints & Isolation Contract
+All pretrained weights and routed adapters are hosted publicly at **[Richard-ZZZZZ/Robin-World](https://huggingface.co/Richard-ZZZZZ/Robin-World)** (`robin_world_v1_20261206`), organized into **Generation** and **Understanding** branches:
 
-All pretrained weights and routed adapters are hosted publicly at **[Richard-ZZZZZ/Robin-World](https://huggingface.co/Richard-ZZZZZ/Robin-World)** (`robin_world_v1_20261206`):
+### 1. Generation Branch (H3 Backbone, 3D Geometry & World Simulation)
 
 | Component | Path in Release | Size / Params | SHA256 (Prefix) | Role |
 |---|---|---|---|---|
-| **Shared DiT Backbone & 24× VAE** | `backbone/SolarWM-h3-33B-stage2-memory-merged/` | 33B BF16 (~73 GB) | — | Pure LoRA-free Stage2+Memory merged generator + verified 24× VAE & text encoder |
-| **Understanding Branch** | `understanding/imago_understanding_final_merged.pt` | ~68 GB | `dc0613b7...` | Fused Qwen3-VL layers `50..63`, DINOv3, DA3 + routed `rank=64` experts (`0..49` & vision) |
+| **H3 33B Backbone & 24× VAE** | `backbone/SolarWM-h3-33B-stage2-memory-merged/` | 33B BF16 (~73 GB) | — | Frozen pure LoRA-free H3 DiT backbone + 24× temporal-spatial VAE & text encoder |
+| **Silence Latent Cache** | `backbone/support/h3_silence_153_158_170.safetensors` | 101 KB | — | Pre-encoded stereo silence audio latent tensor (`silence_158f`) for DiT forward |
 | **Single-View 1-NFE Geometry Slot** | `geometry/dense_e2e_640.safetensors` | 333.31M (636 MB) | `c7279dc8...` | 50-block routed LoRA (`rank=64`), 1-NFE posterior mean E2E at `640×864` (depth, normals, 3D points) |
 | **Multi-Frame Flow Geometry Slot** | `geometry/dense_flow20_video.safetensors` | 333.31M (636 MB) | `6ec92aa8...` | 50-block routed LoRA (`rank=64`), Euler flow matching (`shift=3.0`, default `10` steps) for $T{=}8$ video & perspective fields |
-| **Discrete World Modules** | `world/{predictor,bridges,pc_bridge}.pt` | ~2.0 GB total | `d5fee836...` | V-JEPA 2.1 `TrajectoryPredictor`, `StateBridges`, `PointCloudConditionBridge`, and frozen V-JEPA 2.1 backbone |
+| **Discrete World Modules** | `world/{predictor,bridges,pc_bridge}.pt` | ~2.0 GB total | `d5fee836...` | V-JEPA 2.1 `TrajectoryPredictor`, `StateBridges`, `PointCloudConditionBridge`, and frozen V-JEPA 2.1 weights |
 
-> **Routed Adapter Isolation**: Geometry adapters (`dense_e2e_640` and `dense_flow20_video`) remain strictly isolated inside `DenseStream` `geometry_route()` slots—they are **never merged** into the frozen 33B DiT (`generation_route()` drift `max_abs_diff == 0.0`). Bullet-Time (`freeze-observed`) introduces **zero extra LoRA or head weights**.
+> **Routed Adapter Isolation**: Geometry adapters (`dense_e2e_640` and `dense_flow20_video`) remain strictly isolated inside `DenseStream` `geometry_route()` slots—they are **never merged** into the frozen 33B H3 DiT (`generation_route()` drift `max_abs_diff == 0.0`). Bullet-Time (`freeze-observed`) introduces **zero extra LoRA or head weights**.
+
+### 2. Understanding Branch (Multimodal Reasoning, Camera Perception & CoGT)
+
+| Component | Path in Release | Size / Params | SHA256 (Prefix) | Role |
+|---|---|---|---|---|
+| **Unified Understanding Model** | `understanding/imago_understanding_final_merged.pt.part00..03` | ~68 GB (4 parts) | `dc0613b7...` | Fused Qwen3-VL layers `50..63`, DINOv3, DA3 + routed `rank=64` experts (`0..49` & vision) |
+| **Understanding Loader** | `understanding/loader.py` | 4.9 KB | — | Self-contained loader for CoGT camera estimation & spatial QA |
 
 ---
 
@@ -82,12 +89,10 @@ export ROBIN_DATA_ROOT=/path/to/benchmarks  # optional, for evaluation suites
 
 ### 3. Dual `transformers` Environment Contract
 
-Because the Layer-50 conditioning extractor and the CoGT evaluation stack rely on distinct `transformers` releases, keep two lightweight environments (or switch via `PYTHONPATH`):
-
-| Environment | `transformers` | Entrypoints |
+| Branch / Mode | `transformers` | Entrypoints |
 |---|---|---|
-| **Generation & Layer-50 Prefix** | `transformers==5.12.1` | `robin_world.understanding.load_qwen_for_generation` (`encode_layer50_prefix` with `experts_disabled()`, `encode_generation_conditioning`), `robin_world.generation`, `robin_world.bullet_time`, `robin_world.discrete`, `robin_world.geometry` |
-| **Camera Perception & Spatial QA** | `transformers==4.57.5` | `robin_world.understanding.load_understanding_cogt` (`understanding_loader.py::load_merged_understanding`), `scripts/eval_camera.py`, `scripts/eval_vqa.py` |
+| **Generation & Layer-50 Prefix** | `transformers==5.12.1` | `robin_world.generation`, `robin_world.bullet_time`, `robin_world.discrete`, `robin_world.geometry`, `robin_world.understanding.load_qwen_for_generation` (`experts_disabled()`) |
+| **Understanding & CoGT Evaluation** | `transformers==4.57.5` | `robin_world.understanding.load_understanding_cogt` (`understanding_loader.py::load_merged_understanding`), `scripts/eval_camera.py`, `scripts/eval_vqa.py` |
 
 ---
 
@@ -109,45 +114,49 @@ python scripts/infer_image_geometry.py \
 python scripts/verify_gates_1_to_3.py
 ```
 
-### Benchmark Evaluation Suite
+### Generation & 3D Geometry Benchmarks
 
 ```bash
-# 1. 3D Geometry: NYUv2-654 (FP64 ROE + DSINE) & Stage-C 5-dataset + ARKitScenes T=8
-python scripts/eval_nyu654_gate4.py --data-root $ROBIN_DATA_ROOT/nyuv2 --rank $RANK --world 16
-python scripts/eval_nyu654_gate4.py --aggregate --world 16
-python scripts/eval_stagec_gate5.py --data-root $ROBIN_DATA_ROOT/stagec --rank $RANK --world 16
-python scripts/eval_stagec_gate5.py --aggregate --world 16
-
-# 2. Camera Perception: MegaDepth-2k, TartanAir-2k, LaMAR-2k (under transformers==4.57.5)
-torchrun --nproc_per_node=8 scripts/eval_camera.py --data-root $ROBIN_DATA_ROOT/geocalib
-
-# 3. Spatial Reasoning: CV-Bench, VSI-Bench (32f), MMSI-Bench, BLINK (under transformers==4.57.5)
-torchrun --nproc_per_node=8 scripts/eval_vqa.py --data-root $ROBIN_DATA_ROOT/spatial_vqa --benches cv_official,mmsi_official --use-3d-hint
-torchrun --nproc_per_node=8 scripts/eval_vqa.py --data-root $ROBIN_DATA_ROOT/spatial_vqa --benches vsi_official --vsi-frames 32
-torchrun --nproc_per_node=8 scripts/eval_vqa.py --data-root $ROBIN_DATA_ROOT/spatial_vqa --benches blink_p600
-
-# 4. World Simulation: WBench-158, WorldModelBench-350, Discrete Queries, Bullet-Time, Controls
+# 1. World Simulation: WBench-158, WorldModelBench-350, Discrete Queries, Bullet-Time, Controls
 torchrun --standalone --nproc_per_node=2 scripts/eval_wbench.py \
   --wbench-root $ROBIN_DATA_ROOT/WBench --cases-file $ROBIN_DATA_ROOT/WBench/nav_cases_all.txt --sp-size 2 --rank $RANK --world 8
 python scripts/eval_worldmodelbench.py --data-root $ROBIN_DATA_ROOT --steps 6 --rank $RANK --world 16
 python scripts/eval_discrete_queries.py --data-root $ROBIN_DATA_ROOT --rank $RANK --world 8
 torchrun --standalone --nproc_per_node=2 scripts/eval_bullet_time.py --data-root $ROBIN_DATA_ROOT --worker-rank $W --worker-world 8 --sp-size 2
 python scripts/eval_world_controls.py --data-root $ROBIN_DATA_ROOT --store-name puffin_traj --max-clips 100 --rank $RANK --world 8
+
+# 2. 3D Geometry: NYUv2-654 (FP64 ROE + DSINE) & Stage-C 5-dataset + ARKitScenes T=8
+python scripts/eval_nyu654_gate4.py --data-root $ROBIN_DATA_ROOT/nyuv2 --rank $RANK --world 16
+python scripts/eval_nyu654_gate4.py --aggregate --world 16
+python scripts/eval_stagec_gate5.py --data-root $ROBIN_DATA_ROOT/stagec --rank $RANK --world 16
+python scripts/eval_stagec_gate5.py --aggregate --world 16
+```
+
+### Understanding Benchmarks (under `transformers==4.57.5`)
+
+```bash
+# 3. Camera Perception: MegaDepth-2k, TartanAir-2k, LaMAR-2k
+torchrun --nproc_per_node=8 scripts/eval_camera.py --data-root $ROBIN_DATA_ROOT/geocalib
+
+# 4. Spatial Reasoning: CV-Bench, VSI-Bench (32f), MMSI-Bench, BLINK
+torchrun --nproc_per_node=8 scripts/eval_vqa.py --data-root $ROBIN_DATA_ROOT/spatial_vqa --benches cv_official,mmsi_official --use-3d-hint
+torchrun --nproc_per_node=8 scripts/eval_vqa.py --data-root $ROBIN_DATA_ROOT/spatial_vqa --benches vsi_official --vsi-frames 32
+torchrun --nproc_per_node=8 scripts/eval_vqa.py --data-root $ROBIN_DATA_ROOT/spatial_vqa --benches blink_p600
 ```
 
 ---
 
 ## Main Results
 
-| Capability | Benchmark | Key Metrics | Robin-World |
-|---|---|---|---|
-| **Camera Perception** | MegaDepth / TartanAir / LaMAR (`2k` each) | Roll / Pitch / vFoV err (°) & Mean AUC@1° | **36/36 #1** (`0.24° / 0.81° / 1.57°`, `60.65%` on MegaDepth) |
-| **3D Geometry** | NYUv2 (`654` test) | AbsRel / $\delta_1$ / $\text{Rel}^P$ / Normal Mean / $\le 11.25^\circ$ / $\le 30^\circ$ | `0.0278` / `0.987` / `0.0337` / `12.3°` / `68.0%` / `89.3%` |
-| **Spatial Reasoning** | CV-Bench / VSI-Bench / MMSI-Bench / BLINK | Accuracy (`Direct` $\to$ `CoGT`) | `86.7→87.4%` / `73.85→76.50%` / `35.4→37.2%` / `65.67→66.67%` |
-| **World Simulation** | WBench (`158` navigation cases, 4 steps) | Navi. / Geom. / Dyn. / Qual. | `88.4` / `96.0` / `98.1` / `81.2` |
-| **Physics Adherence** | WorldModelBench (`350` videos, official judge) | Total / Frame / Temporal Commonsense | **`8.45`** (`0.93` / `0.94`, #1 on all 5 physics axes) |
-| **Discrete Queries** | Trajectory / Cross-View (`128` clips each) | PSNR (vs. Frozen H3) / SSIM | `20.017 dB (+3.50)` / `18.245 dB (+7.74)` |
-| **Camera Feedback** | Closed-Loop Editing (`128` clips, $\eta{=}0.85$) | Mean Angular Error | `9.74° → 5.66°` (`-41.9%`; GeoCalib `-41.1%`) |
+| Branch | Capability | Benchmark | Key Metrics | Robin-World |
+|---|---|---|---|---|
+| **Generation** | **World Simulation** | WBench (`158` navigation cases, 4 steps) | Navi. / Geom. / Dyn. / Qual. | `88.4` / `96.0` / `98.1` / `81.2` |
+| **Generation** | **Physics Adherence** | WorldModelBench (`350` videos, official judge) | Total / Frame / Temporal Commonsense | **`8.45`** (`0.93` / `0.94`, #1 on all 5 physics axes) |
+| **Generation** | **Discrete Queries** | Trajectory / Cross-View (`128` clips each) | PSNR (vs. Frozen H3) / SSIM | `20.017 dB (+3.50)` / `18.245 dB (+7.74)` |
+| **Generation** | **3D Geometry** | NYUv2 (`654` test) | AbsRel / $\delta_1$ / $\text{Rel}^P$ / Normal Mean / $\le 11.25^\circ$ / $\le 30^\circ$ | `0.0278` / `0.987` / `0.0337` / `12.3°` / `68.0%` / `89.3%` |
+| **Understanding** | **Camera Perception** | MegaDepth / TartanAir / LaMAR (`2k` each) | Roll / Pitch / vFoV err (°) & Mean AUC@1° | **36/36 #1** (`0.24° / 0.81° / 1.57°`, `60.65%` on MegaDepth) |
+| **Understanding** | **Spatial Reasoning** | CV-Bench / VSI-Bench / MMSI-Bench / BLINK | Accuracy (`Direct` $\to$ `CoGT`) | `86.7→87.4%` / `73.85→76.50%` / `35.4→37.2%` / `65.67→66.67%` |
+| **Feedback Loop** | **Closed-Loop Control** | Camera Editing (`128` clips, $\eta{=}0.85$) | Mean Angular Error | `9.74° → 5.66°` (`-41.9%`; GeoCalib `-41.1%`) |
 
 ---
 
@@ -159,7 +168,7 @@ Robin-World/
 ├── configs/                         # Release manifest, WBench profile, and world query YAML configs
 ├── robin_world/                     # Core unified Python package
 │   ├── __init__.py
-│   ├── backbone.py                  # Shared 33B DiT + routed DenseStream adapter loader
+│   ├── backbone.py                  # Shared 33B H3 DiT + routed DenseStream adapter loader
 │   ├── bullet_time.py               # Zero-parameter freeze-observed & visible-surface reprojection
 │   ├── config.py                    # Portable release paths & SHA256 contract
 │   ├── csrc/                        # C++17 surface mesh rasterizer extension
@@ -190,4 +199,4 @@ Robin-World/
 
 ## Acknowledgements
 
-Robin-World builds upon [SolarWM](https://arxiv.org/abs/2609.02886), [Qwen3-VL](https://arxiv.org/abs/2511.21631), [V-JEPA 2.1](https://arxiv.org/abs/2603.14482), [DINOv3](https://arxiv.org/abs/2508.10104), [GeoThinker](https://arxiv.org/abs/2602.06037), and [Puffin-World](https://arxiv.org/abs/2609.04196). We thank the authors for their open-source contributions.
+We gratefully acknowledge **MiniMax-H3 (H3)**, **[Puffin-World](https://arxiv.org/abs/2609.04196)**, and **[SolarWM](https://arxiv.org/abs/2609.02886)** for laying the foundational backbone, unified spatial-world paradigm, and long-horizon world simulation framework upon which this project builds. We also thank **[Qwen3-VL](https://arxiv.org/abs/2511.21631)**, **[V-JEPA 2.1](https://arxiv.org/abs/2603.14482)**, **[DINOv3](https://arxiv.org/abs/2508.10104)**, and **[GeoThinker](https://arxiv.org/abs/2602.06037)** for their open-source contributions.
