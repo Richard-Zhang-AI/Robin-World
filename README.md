@@ -47,7 +47,7 @@ All pretrained weights and routed adapters are hosted publicly at **[Richard-ZZZ
 
 | Component | Path in Release | Size / Params | SHA256 (Prefix) | Role |
 |---|---|---|---|---|
-| **H3 33B Backbone & 24× VAE** | `backbone/SolarWM-h3-33B-stage2-memory-merged/` | 33B BF16 (~73 GB) | — | Frozen pure LoRA-free H3 DiT backbone + 24× temporal-spatial VAE & text encoder |
+| **H3 33B Backbone & 24× VAE** | `backbone/H3-33B/` | 33B BF16 (~73 GB) | — | Frozen pure LoRA-free H3 DiT backbone + 24× temporal-spatial VAE & text encoder |
 | **Silence Latent Cache** | `backbone/support/h3_silence_153_158_170.safetensors` | 101 KB | — | Pre-encoded stereo silence audio latent tensor (`silence_158f`) for DiT forward |
 | **Single-View 1-NFE Geometry Slot** | `geometry/dense_e2e_640.safetensors` | 333.31M (636 MB) | `c7279dc8...` | 50-block routed LoRA (`rank=64`), 1-NFE posterior mean E2E at `640×864` (depth, normals, 3D points) |
 | **Multi-Frame Flow Geometry Slot** | `geometry/dense_flow20_video.safetensors` | 333.31M (636 MB) | `6ec92aa8...` | 50-block routed LoRA (`rank=64`), Euler flow matching (`shift=3.0`, default `10` steps) for $T{=}8$ video & perspective fields |

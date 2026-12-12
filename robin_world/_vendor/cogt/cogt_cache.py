@@ -41,7 +41,7 @@ def _staged_h3(canonical, overlay):
     roots = (
         Path(""),
         Path(""),
-        Path("/tmp/solarwm-h3-base-20261020"),
+        Path("/tmp/robin_wm-h3-base-20261020"),
     )
     for component in ("transformer", "vae"):
         reference = canonical / component
@@ -193,9 +193,9 @@ def _dense_load_slot(device):
 
 @torch.no_grad()
 def _spool_inputs(samples, spool, cfg, text_h3, device, collate):
-    from jepa_solarwm.understanding.experts import experts_disabled
-    from jepa_solarwm.understanding.model import H3Understanding
-    from jepa_solarwm.understanding.train import CameraCollator
+    from robin_state.understanding.experts import experts_disabled
+    from robin_state.understanding.model import H3Understanding
+    from robin_state.understanding.train import CameraCollator
 
     model = H3Understanding.from_h3(
         text_h3, device=device, rank=1, alpha=1.0,
@@ -228,7 +228,7 @@ def _spool_inputs(samples, spool, cfg, text_h3, device, collate):
 @torch.no_grad()
 def _draw_maps(samples, spool, cfg, full_h3, stage, dense_weights, device, steps, shift, signature):
     from safetensors.torch import load_file
-    from jepa_solarwm.understanding.dense import DenseStream
+    from robin_state.understanding.dense import DenseStream
 
     with _dense_load_slot(device):
         dense = DenseStream.from_h3(

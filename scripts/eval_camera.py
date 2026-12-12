@@ -52,7 +52,7 @@ def _sym_flip(cam: list[float] | None) -> list[float] | None:
 
 
 def _to_full(cam, scale: float) -> list[float] | None:
-    from jepa_solarwm.understanding.benchmarks import full_vfov
+    from robin_state.understanding.benchmarks import full_vfov
 
     if cam is None or len(cam) != 3 or not all(map(math.isfinite, cam)) or not (0.0 < float(cam[2]) < 180.0):
         return None
@@ -62,7 +62,7 @@ def _to_full(cam, scale: float) -> list[float] | None:
 @torch.no_grad()
 def _predict_batch(model, q_dir: list[int], imgs: list[Image.Image]) -> list[tuple[float, float, float] | None]:
     from cogt_v6_arch import cogt_memory_scope
-    from jepa_solarwm.understanding.train import dense_frame
+    from robin_state.understanding.train import dense_frame
 
     out: list[tuple[float, float, float] | None] = [None] * len(imgs)
     groups: dict[tuple[int, int], list[int]] = {}
@@ -125,10 +125,10 @@ def main() -> None:
     ensure_runtime_paths()
 
     from cogt_paper_eval import load_truth
-    from jepa_solarwm.understanding.benchmarks import SQUARE
-    from jepa_solarwm.understanding.camera_text import QUESTIONS
-    from jepa_solarwm.understanding.model import chat_segment
-    from jepa_solarwm.understanding.puffin import to_bucket
+    from robin_state.understanding.benchmarks import SQUARE
+    from robin_state.understanding.camera_text import QUESTIONS
+    from robin_state.understanding.model import chat_segment
+    from robin_state.understanding.puffin import to_bucket
 
     rank = args.rank if args.rank >= 0 else int(os.environ.get("RANK", "0"))
     world = args.world if args.world > 0 else int(os.environ.get("WORLD_SIZE", "1"))

@@ -1,8 +1,8 @@
 {
   "profile_name": "h3_v18_sota",
   "benchmark_tag": "robin_world_v19_sota",
-  "backbone": "SolarWM-h3-33B-stage2-memory-merged",
-  "vae": "SolarWM-h3-33B-bid-stage0p5-158f",
+  "backbone": "H3-33B",
+  "vae": "H3-33B-VAE",
   "understanding": "imago_understanding_final_merged.pt",
   "prompt_mode": "balanced_v5",
   "cam_profile": "h3_v4_balanced",

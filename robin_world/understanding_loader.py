@@ -29,10 +29,10 @@ def load_merged_understanding(
     from transformers import Qwen2TokenizerFast, Qwen3VLConfig, Qwen3VLForConditionalGeneration, Qwen3VLProcessor
     from transformers.models.qwen3_vl.modeling_qwen3_vl import Qwen3VLTextRotaryEmbedding, Qwen3VLVisionRotaryEmbedding
     from cogt_v6_arch import attach_cogt_v6
-    from jepa_solarwm.understanding.experts import EXPERT_TARGETS, _target_linears, _vision_linears
-    from jepa_solarwm.understanding.geometry import DinoV3Geometry
-    from jepa_solarwm.understanding.model import GeometryFeatureEncoder, GeometryMerger, H3Understanding
-    from jepa_solarwm.understanding.teacher import GeometryTeacher
+    from robin_state.understanding.experts import EXPERT_TARGETS, _target_linears, _vision_linears
+    from robin_state.understanding.geometry import DinoV3Geometry
+    from robin_state.understanding.model import GeometryFeatureEncoder, GeometryMerger, H3Understanding
+    from robin_state.understanding.teacher import GeometryTeacher
 
     pt_file = ensure_understanding_checkpoint(pt_path)
     pkg = torch.load(str(pt_file), map_location="cpu", weights_only=False, mmap=True)

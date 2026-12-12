@@ -83,7 +83,7 @@ def resolve_release_paths(
         Path(os.environ["ROBIN_DATA_ROOT"]) if "ROBIN_DATA_ROOT" in os.environ else None
     )
 
-    rel_backbone = rel_root / "backbone/SolarWM-h3-33B-stage2-memory-merged"
+    rel_backbone = rel_root / "backbone/H3-33B"
     shm_env = Path(os.environ["ROBIN_SHM_BACKBONE_DIR"]) if "ROBIN_SHM_BACKBONE_DIR" in os.environ else None
     backbone_dir = (
         shm_env
@@ -134,7 +134,7 @@ def resolve_release_paths(
 def ensure_runtime_paths(
     extra_roots: list[str | Path] | None = None,
     *,
-    solar_root: str | Path | None = None,
+    backbone_root: str | Path | None = None,
 ) -> None:
     """Attach bundled clean vendor modules to sys.path without mutating system site-packages."""
     os.environ.setdefault("H3_USE_LEGACY_STAGE0P5", "0")
@@ -142,15 +142,15 @@ def ensure_runtime_paths(
     os.environ.setdefault("H3_DENSE_ATTN_BACKEND", "_native_cudnn")
     os.environ.setdefault("HF_HUB_OFFLINE", "1")
     os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
-    os.environ.setdefault("SOLARWM_SRC", str(VENDOR_DIR))
+    os.environ.setdefault("ROBIN_WM_SRC", str(VENDOR_DIR))
 
     candidates: list[str] = [
         str(VENDOR_DIR),
         str(VENDOR_DIR / "cogt"),
         str(VENDOR_DIR / "vjepa2"),
     ]
-    if solar_root is not None:
-        candidates.insert(0, str(solar_root))
+    if backbone_root is not None:
+        candidates.insert(0, str(backbone_root))
     if extra_roots:
         for p in extra_roots:
             candidates.insert(0, str(p))

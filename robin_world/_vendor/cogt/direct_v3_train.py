@@ -35,10 +35,10 @@ import cogt_paper_vqa as pvqa
 from cogt_postrepair_masked_context_v2 import cogt_validity
 from cogt_postrepair_rank_trainstate import capture_rng, restore_rng
 from field_loss import CameraFieldLoss
-from jepa_solarwm.understanding.camera_text import QUESTIONS
-from jepa_solarwm.understanding.model import chat_segment
-from jepa_solarwm.understanding.spatial_vqa import score_vqa_prediction
-from jepa_solarwm.understanding.train import allreduce_mean, dense_frame
+from robin_state.understanding.camera_text import QUESTIONS
+from robin_state.understanding.model import chat_segment
+from robin_state.understanding.spatial_vqa import score_vqa_prediction
+from robin_state.understanding.train import allreduce_mean, dense_frame
 
 from cogt_v2_1_train import build_base_model, vfov_only_batch
 from cogt_v2_cache_camera import build_camera_manifest, load_camera_sample

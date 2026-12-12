@@ -1,15 +1,15 @@
 {
   "release_name": "robin_world_v1_20261206",
   "architecture": {
-    "backbone": "SolarWM-h3-33B-stage2-memory-merged (pure LoRA-free BF16, 33B)",
-    "vae": "SolarWM-h3-33B-bid-stage0p5-158f (24x temporal-spatial VAE)",
+    "backbone": "H3-33B (pure LoRA-free BF16, 33B)",
+    "vae": "H3-33B-VAE (24x temporal-spatial VAE)",
     "understanding_branch": "Qwen3-VL + fused layers 50..63 / DINOv3 / DA3 + routed layers 0..49 & vision LoRA (rank=64)",
     "geometry_branch": "50-block routed DenseStream LoRA (rank=64, alpha=64.0, 605 BF16 tensors, 333,311,744 params)",
     "isolation_guarantee": "Geometry LoRAs remain in DenseStream geometry_route() slots and are NEVER merged into the frozen 33B DiT; generation_route() has max_abs_diff == 0.0."
   },
   "weights": {
-    "backbone_dir": "backbone/SolarWM-h3-33B-stage2-memory-merged",
-    "vae_dir": "backbone/SolarWM-h3-33B-stage2-memory-merged/vae",
+    "backbone_dir": "backbone/H3-33B",
+    "vae_dir": "backbone/H3-33B/vae",
     "silence_latents": "backbone/support/h3_silence_153_158_170.safetensors",
     "understanding_checkpoint": {
       "path": "understanding/imago_understanding_final_merged.pt",

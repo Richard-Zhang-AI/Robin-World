@@ -27,13 +27,13 @@ from .config import (
 
 
 def generation_route() -> contextlib.AbstractContextManager[None]:
-    from jepa_solarwm.understanding.dense import generation_route as _gen_route
+    from robin_state.understanding.dense import generation_route as _gen_route
 
     return _gen_route()
 
 
 def understanding_route() -> contextlib.AbstractContextManager[None]:
-    from jepa_solarwm.understanding.experts import understanding_route as _und_route
+    from robin_state.understanding.experts import understanding_route as _und_route
 
     return _und_route()
 
@@ -84,7 +84,7 @@ class RobinGeometryBackbone:
     ) -> None:
         self.paths = paths or resolve_release_paths()
         ensure_runtime_paths()
-        from jepa_solarwm.understanding.dense import DenseStream
+        from robin_state.understanding.dense import DenseStream
 
         self.device = torch.device(device)
         self.dense = DenseStream.from_h3(

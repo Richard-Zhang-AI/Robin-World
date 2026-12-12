@@ -116,7 +116,7 @@ def load_native_video_frames(frame_dir: str, n_frames: int = 16, jitter: int = 0
 
 
 def score_official(bench: str, rows: list[dict], data_root: Path) -> dict:
-    from jepa_solarwm.understanding.spatial_vqa import score_vqa_prediction
+    from robin_state.understanding.spatial_vqa import score_vqa_prediction
     from cogt_cvbench_score import load_official as load_cv, score as cv_score, summarize as cv_sum
     from cogt_vsi_score import load_official as load_vsi, score as vsi_score, summarize as vsi_sum
 
@@ -212,7 +212,7 @@ def _build_option_token_groups(tokenizer) -> dict[str, list[int]]:
 @torch.inference_mode()
 def _next_token_option_scores(model, prefix, prompt_ids: list[int], view, option_tok_groups: dict[str, list[int]]) -> dict[str, float]:
     import torch.nn.functional as F
-    from jepa_solarwm.understanding.model import growing_cache
+    from robin_state.understanding.model import growing_cache
 
     step = torch.as_tensor([prompt_ids], dtype=torch.long, device=model.device)
     embeds, positions, slots = model.segment_inputs(prefix, step, view)
@@ -225,7 +225,7 @@ def _next_token_option_scores(model, prefix, prompt_ids: list[int], view, option
 
 
 def _build_labeled_multi_prompt(model, grid, q_text: str) -> list[int]:
-    from jepa_solarwm.understanding.model import chat_segment
+    from robin_state.understanding.model import chat_segment
 
     prefix_tokens: list[int] = []
     for i, ntok in enumerate(model.image_tokens(grid), start=1):
@@ -241,8 +241,8 @@ def eval_mcq_logp_fusion(model, bench: str, rows: list[dict], *, rank: int, worl
     """High-accuracy MCQ evaluation (separate multi-image panels >=448px + 2D/3D log-prob fusion)."""
     from cogt_v5_gen_maps import run_geo3d_multiview
     from cogt_v6_arch import cogt_memory_scope
-    from jepa_solarwm.understanding.model import chat_segment
-    from jepa_solarwm.understanding.train import dense_frame
+    from robin_state.understanding.model import chat_segment
+    from robin_state.understanding.train import dense_frame
 
     device = model.device
     model._cogt_task = "qa"
@@ -323,8 +323,8 @@ def eval_non_vsi(
 ) -> list[dict] | None:
     from cogt_v5_gen_maps import run_geo3d_multiview
     from cogt_v6_arch import cogt_memory_scope, format_cogt_3d_hint
-    from jepa_solarwm.understanding.model import chat_segment
-    from jepa_solarwm.understanding.train import dense_frame
+    from robin_state.understanding.model import chat_segment
+    from robin_state.understanding.train import dense_frame
 
     device = model.device
     model._cogt_task = "qa"
@@ -388,8 +388,8 @@ def eval_vsi(
 ) -> list[dict] | None:
     from cogt_v5_gen_maps import run_geo3d_multiview
     from cogt_v6_arch import cogt_memory_scope, format_cogt_3d_hint
-    from jepa_solarwm.understanding.model import chat_segment
-    from jepa_solarwm.understanding.train import dense_frame
+    from robin_state.understanding.model import chat_segment
+    from robin_state.understanding.train import dense_frame
 
     device = model.device
     model._cogt_task = "qa"

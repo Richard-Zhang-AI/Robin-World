@@ -2,7 +2,7 @@
 """GPU Regression Acceptance on Unified Robin-World (`normal` stock parity + `freeze` multiview die360).
 
 Runs under `torch.distributed.run --standalone --nproc_per_node=2` (`SP=2`) with
-`SolarWM-h3-33B-stage2-memory-merged` + `asset-repair-v1` VAE + `imago_understanding_final_merged.pt`.
+`H3-33B` + `asset-repair-v1` VAE + `imago_understanding_final_merged.pt`.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ def sha256_bytes(b: bytes) -> str:
 
 def load_ordinary_camera_inputs(data_root: Path) -> dict[str, torch.Tensor]:
     name = "re10k__f088c85322065722__f006"
-    base = data_root / "solarwm_shared_inputs"
+    base = data_root / "robin_shared_inputs"
     vals = dict(load_file(str(base / f"{name}.safetensors")))
     packed = base / "static_sources" / name / "h3.safetensors"
     with safe_open(str(packed), framework="pt") as f:
@@ -69,7 +69,7 @@ def main() -> None:
     ap.add_argument("--sp-size", type=int, default=2)
     args = ap.parse_args()
 
-    os.environ.setdefault("SOLARWM_H3_ATTENTION", "flash")
+    os.environ.setdefault("ROBIN_H3_ATTENTION", "flash")
     paths = resolve_release_paths(release_root=args.release_root, data_root=args.data_root)
     ensure_runtime_paths()
 
@@ -79,7 +79,7 @@ def main() -> None:
     if args.sp_size > 1:
         dist.init_process_group(backend="nccl")
         sp_rank = dist.get_rank()
-        from solar.backends.minimax_h3.distributed import init_sequence_parallel
+        from robin_backbone.backends.minimax_h3.distributed import init_sequence_parallel
 
         init_sequence_parallel(args.sp_size)
     else:
@@ -94,7 +94,7 @@ def main() -> None:
         qwen = load_qwen_for_generation(device=device, paths=paths, strict_tf_version=True)
         ord_root = paths.data_root or (args.stage_dir.parent)
         ord_img = Image.open(
-            ord_root / "solarwm_shared_inputs/static_sources/re10k__f088c85322065722__f006/first_frame.png"
+            ord_root / "robin_shared_inputs/static_sources/re10k__f088c85322065722__f006/first_frame.png"
         ).convert("RGB")
         die_img = Image.open(args.stage_dir / "die360/view0.png").convert("RGB")
         conds["ordinary_new"] = encode_generation_conditioning(qwen, ord_img, ORDINARY_CAPTION)

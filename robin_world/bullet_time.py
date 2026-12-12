@@ -1,6 +1,6 @@
 """Bullet-Time Generation (`ObservedSurfaceReadout` + `visible_surface_reprojection`) on unified Stage2+Memory 33B.
 
-Zero additional LoRAs or learned heads: uses the shared frozen `SolarWM-h3-33B-stage2-memory-merged`
+Zero additional LoRAs or learned heads: uses the shared frozen `H3-33B`
 backbone, `AutoencoderKLMiniMaxH3` 24x VAE, and Layer-50 conditioning from `imago_understanding_final_merged.pt`.
 """
 
@@ -164,7 +164,7 @@ def build_bullet_time_condition(
 ) -> BulletTimeCondition:
     """Reproject `anchor_rgb` + `depth_m` along `poses_c2w` (158,4,4) and encode VAE conditioning."""
     ensure_runtime_paths()
-    from solar.backends.minimax_h3.official_codec import H3_VIDEO_VAE_SEED, OfficialH3Codec
+    from robin_backbone.backends.minimax_h3.official_codec import H3_VIDEO_VAE_SEED, OfficialH3Codec
 
     h, w = anchor_rgb.shape[:2]
     assert (h, w) == (768, 1344), f"Expected 768x1344 anchor, got {(h, w)}"
@@ -244,7 +244,7 @@ def build_multiview_bullet_time_condition(
 ) -> BulletTimeCondition:
     """Multi-view frozen RGB-D reference prep (`ops/v34_sim/reference.py` / `die360` showcase)."""
     ensure_runtime_paths()
-    from solar.backends.minimax_h3.official_codec import H3_VIDEO_VAE_SEED, OfficialH3Codec
+    from robin_backbone.backends.minimax_h3.official_codec import H3_VIDEO_VAE_SEED, OfficialH3Codec
 
     n_views = len(views_rgb)
     assert n_views == len(views_depth) == len(views_pose_world) and n_views >= 1
@@ -358,15 +358,15 @@ def run_bullet_time_rollout(
     """Run 4-step Stage2+Memory rollout in `stock` or `freeze-observed` bullet-time mode."""
     ensure_runtime_paths()
     import torch.distributed as dist
-    from solar.backends.minimax_h3.camera import wan_fixed_intrinsics_like
-    from solar.backends.minimax_h3.distributed import broadcast_sp_tensor
-    from solar.backends.minimax_h3.full_length import full_length_geometry
-    from solar.backends.minimax_h3.layout import patchify_video
-    from solar.backends.minimax_h3.memory_stage2_rollout import Stage2MemoryForward
-    from solar.backends.minimax_h3.sgf_rollout import H3SGFInputs, h3_sgf_rollout
-    from solar.backends.minimax_h3.stream_decode import decoded_chunks
-    from solar.backends.minimax_h3.torch_flow import sample_shifted_timestep, scale_noise
-    from solarwm.backends.minimax_h3.artifacts import align_h3_camera
+    from robin_backbone.backends.minimax_h3.camera import wan_fixed_intrinsics_like
+    from robin_backbone.backends.minimax_h3.distributed import broadcast_sp_tensor
+    from robin_backbone.backends.minimax_h3.full_length import full_length_geometry
+    from robin_backbone.backends.minimax_h3.layout import patchify_video
+    from robin_backbone.backends.minimax_h3.memory_stage2_rollout import Stage2MemoryForward
+    from robin_backbone.backends.minimax_h3.sgf_rollout import H3SGFInputs, h3_sgf_rollout
+    from robin_backbone.backends.minimax_h3.stream_decode import decoded_chunks
+    from robin_backbone.backends.minimax_h3.torch_flow import sample_shifted_timestep, scale_noise
+    from robin_wm.backends.minimax_h3.artifacts import align_h3_camera
 
     dev = generator_bundle["device"]
     transformer = generator_bundle["transformer"]

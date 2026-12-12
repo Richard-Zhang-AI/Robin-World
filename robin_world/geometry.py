@@ -129,7 +129,7 @@ def predict_1nfe_640(
     seed: int = 42,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Single-view 1-NFE Stage-I prediction at 640x864 resized cleanly to `out_size`."""
-    from jepa_solarwm.understanding.dense import patchify, unpatchify
+    from robin_state.understanding.dense import patchify, unpatchify
 
     if backbone.active_slot != "dense_e2e_640":
         backbone.switch_slot("dense_e2e_640")

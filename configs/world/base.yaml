@@ -1,9 +1,9 @@
 # Shared defaults. Every path comes from the environment (see configs/paths.env.example);
 # an unset variable is an error, never a silent empty path.
-schema: jepa_solarwm.run.v1
+schema: robin_state.run.v1
 
 paths:
-  solarwm_src: ${SOLARWM_SRC}
+  robin_wm_src: ${ROBIN_WM_SRC}
   vjepa2_root: ${VJEPA2_ROOT}
   h3_model_root: ${H3_MODEL_ROOT}
   stage0p5_checkpoint: ${STAGE0P5_CKPT}

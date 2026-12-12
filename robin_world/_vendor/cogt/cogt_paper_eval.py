@@ -106,11 +106,11 @@ def configuration(args, *, checksum=False):
                                  interpretation="Table1 development/monitoring inputs; outside-current-dev1936 does not establish absence of earlier evaluation or inherited pretraining exposure."))
     paths = (Path(__file__).resolve(),
              Path(__file__).with_name("retention.py"),
-             ROOT / "JEPA-SolarWM-s3/scripts/run_sota_and_vqa_eval.py",
+             ROOT / "JEPA-RobinWorld-s3/scripts/run_sota_and_vqa_eval.py",
              ROOT / "runs/puffin_cam15m_jointcalib_20261112/train_puffin.py",
-             ROOT / "JEPA-SolarWM-s3/src/jepa_solarwm/understanding/model.py",
-             ROOT / "JEPA-SolarWM-s3/src/jepa_solarwm/understanding/geometry_weights.py",
-             ROOT / "JEPA-SolarWM-s3/src/jepa_solarwm/understanding/benchmarks.py")
+             ROOT / "JEPA-RobinWorld-s3/src/robin_state/understanding/model.py",
+             ROOT / "JEPA-RobinWorld-s3/src/robin_state/understanding/geometry_weights.py",
+             ROOT / "JEPA-RobinWorld-s3/src/robin_state/understanding/benchmarks.py")
     code = {str(path.relative_to(ROOT)): digest(path) for path in paths}
     return dict(protocol=PROTOCOL, checkpoint=str(checkpoint), qa_step=2000, cogt_step=state["step"],
                 bundle=manifest, assets=pins, benchmark_root=str(args.benchmark_root.resolve(strict=True)),
@@ -133,8 +133,8 @@ def verify_plan(args):
 
 def build_model(checkpoint, device):
     import torch
-    from jepa_solarwm.understanding.geometry_weights import attach_checkpoint_geometry, read_checkpoint_experts
-    from jepa_solarwm.understanding.model import H3Understanding
+    from robin_state.understanding.geometry_weights import attach_checkpoint_geometry, read_checkpoint_experts
+    from robin_state.understanding.model import H3Understanding
 
     sys.path.insert(0, str(ROOT / "runs/puffin_cam15m_jointcalib_20261112"))
     from train_puffin import h3_path
@@ -163,8 +163,8 @@ def build_model(checkpoint, device):
 
 def prepare(root, benchmark, rows):
     from PIL import Image
-    from jepa_solarwm.understanding.benchmarks import SQUARE
-    from jepa_solarwm.understanding.puffin import to_bucket
+    from robin_state.understanding.benchmarks import SQUARE
+    from robin_state.understanding.puffin import to_bucket
 
     samples, native = [], []
     for row in rows:
@@ -249,8 +249,8 @@ def run(args):
 
 
 def score_camera_records(records):
-    from jepa_solarwm.understanding.benchmarks import benchmark_metrics
-    from jepa_solarwm.understanding.camera_text import camera_metrics
+    from robin_state.understanding.benchmarks import benchmark_metrics
+    from robin_state.understanding.camera_text import camera_metrics
 
     scores = camera_metrics([row["pred"] for row in records], [row["camera"] for row in records])
     scores.update(benchmark_metrics(records))

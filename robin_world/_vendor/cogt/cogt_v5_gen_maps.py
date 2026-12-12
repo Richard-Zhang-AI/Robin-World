@@ -27,8 +27,8 @@ from PIL import Image
 import torch
 import torch.nn.functional as F
 
-from jepa_solarwm.understanding.maps import FIELD_RANGE
-from jepa_solarwm.understanding.teacher import (
+from robin_state.understanding.maps import FIELD_RANGE
+from robin_state.understanding.teacher import (
     PIXEL_MEAN,
     PIXEL_STD,
     GeometryTeacher,

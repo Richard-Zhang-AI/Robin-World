@@ -1,6 +1,6 @@
 """Discrete Observation Queries for Robin-World.
 
-Combines the shared frozen `SolarWM-h3-33B-stage2-memory-merged` backbone,
+Combines the shared frozen `H3-33B` backbone,
 Layer-50 conditioning from `imago_understanding_final_merged.pt` (`transformers==5.12.1`,
 `experts_disabled()`), and the external discrete-state modules:
   - V-JEPA 2.1 `TrajectoryPredictor` (`world/predictor.pt`)
@@ -64,7 +64,7 @@ class RobinDiscreteWorld:
             os.environ[k] = str(rel.world_dir)
 
         cfg_p = Path(config_path) if config_path is not None else rel.world_config
-        from jepa_solarwm.understanding.world import WorldGeometry
+        from robin_state.understanding.world import WorldGeometry
 
         dev = torch.device(device)
         wg = WorldGeometry.load(

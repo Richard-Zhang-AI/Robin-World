@@ -178,7 +178,7 @@ def main() -> None:
     ap.add_argument("--aggregate", action="store_true")
     args = ap.parse_args()
 
-    os.environ.setdefault("SOLARWM_H3_ATTENTION", "flash")
+    os.environ.setdefault("ROBIN_H3_ATTENTION", "flash")
     paths = resolve_release_paths(release_root=args.release_root, data_root=args.data_root)
     ensure_runtime_paths()
     out_dir = args.out or (paths.release_root / "reports/bullet_time_eval")
@@ -199,7 +199,7 @@ def main() -> None:
         if not dist.is_initialized():
             dist.init_process_group(backend="nccl")
         sp_rank = dist.get_rank()
-        from solar.backends.minimax_h3.distributed import init_sequence_parallel
+        from robin_backbone.backends.minimax_h3.distributed import init_sequence_parallel
 
         init_sequence_parallel(args.sp_size)
     else:

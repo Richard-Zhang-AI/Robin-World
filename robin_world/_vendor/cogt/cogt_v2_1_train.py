@@ -68,12 +68,12 @@ def truth_margin(z, target, decision):
 from cogt_postrepair_masked_context_v2 import cogt_validity
 from cogt_postrepair_rank_trainstate import capture_rng, restore_rng
 from field_loss import CameraFieldLoss
-from jepa_solarwm.understanding.camera_text import QUESTIONS, answer_text
-from jepa_solarwm.understanding.experts import experts_disabled
-from jepa_solarwm.understanding.geometry_weights import attach_checkpoint_geometry, load_checkpoint_experts
-from jepa_solarwm.understanding.model import H3Understanding, IGNORE_INDEX, chat_segment
-from jepa_solarwm.understanding.train import CameraCollator, allreduce_mean, dense_frame
-from solarwm.backends.minimax_h3.qwen_conditioning import verified_checkpoint
+from robin_state.understanding.camera_text import QUESTIONS, answer_text
+from robin_state.understanding.experts import experts_disabled
+from robin_state.understanding.geometry_weights import attach_checkpoint_geometry, load_checkpoint_experts
+from robin_state.understanding.model import H3Understanding, IGNORE_INDEX, chat_segment
+from robin_state.understanding.train import CameraCollator, allreduce_mean, dense_frame
+from robin_wm.backends.minimax_h3.qwen_conditioning import verified_checkpoint
 
 from cogt_v2_1_arch import attach_cogt_v2_1, atomic_replace, load_trainable_state_dict, trainable_state_dict
 from cogt_v2_1_data import CoGTV21Data

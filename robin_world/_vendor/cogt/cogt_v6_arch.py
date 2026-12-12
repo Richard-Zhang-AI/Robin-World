@@ -33,7 +33,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from cogt_v2_1_arch import _fourier_time, atomic_replace
-from jepa_solarwm.understanding.experts import _Route
+from robin_state.understanding.experts import _Route
 
 TOP_READOUT_LAYERS = (52, 56, 60, 63)
 
@@ -471,8 +471,8 @@ def attach_cogt_v6(
       - When `unfreeze_3d_geo=True` alongside `direct_2d_mode=True`, the 3D feature extractor adapters + `sgf_merger`
         are ALSO trainable exclusively on the 3D CoGT path (0.0 effect on 2D Direct & 0.0 H3 Layer-50 diff!).
     """
-    from jepa_solarwm.understanding.model import ImageView
-    from jepa_solarwm.understanding.experts import understanding_route
+    from robin_state.understanding.model import ImageView
+    from robin_state.understanding.experts import understanding_route
 
     for li in readout_layers:
         if li < model.generation_layer:

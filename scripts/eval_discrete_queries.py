@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Discrete Observation Queries Evaluation & Visualization on Merged Robin-World.
 
-Evaluates merged `SolarWM-h3-33B-stage2-memory-merged` + `imago_understanding_final_merged.pt`
+Evaluates merged `H3-33B` + `imago_understanding_final_merged.pt`
 + `world/{predictor,bridges,pc_bridge}.pt` across:
   - RealEstate10K (`re10k`, 24 scenes x 3 discrete frames = 72 queries, 24 steps)
   - Puffin-Traj (`puffin_traj`, 24 scenes x 3 discrete frames = 72 queries, 24 steps)

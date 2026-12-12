@@ -48,8 +48,8 @@ def load_qwen_for_generation(
 
     from transformers import Qwen2TokenizerFast, Qwen3VLConfig, Qwen3VLForConditionalGeneration, Qwen3VLProcessor
     from transformers.models.qwen3_vl.modeling_qwen3_vl import Qwen3VLTextRotaryEmbedding, Qwen3VLVisionRotaryEmbedding
-    from jepa_solarwm.understanding.experts import EXPERT_TARGETS, _target_linears, _vision_linears
-    from jepa_solarwm.understanding.model import H3Understanding
+    from robin_state.understanding.experts import EXPERT_TARGETS, _target_linears, _vision_linears
+    from robin_state.understanding.model import H3Understanding
 
     h3_dir = Path(h3_text_root) if h3_text_root is not None else rel.h3_text_root
     und_pt = ensure_understanding_checkpoint(rel.understanding_pt)
@@ -107,7 +107,7 @@ def load_qwen_for_generation(
 @torch.no_grad()
 def encode_layer50_prefix(qwen: Any, image: Image.Image, caption: str = "") -> tuple[torch.Tensor, torch.Tensor]:
     """Extract Layer-50 conditioning prefix `(hidden, tags)` with routed experts disabled (Dense Geometry & Discrete Queries)."""
-    from jepa_solarwm.understanding.experts import experts_disabled
+    from robin_state.understanding.experts import experts_disabled
 
     rgb = image.convert("RGB")
     if not caption:
@@ -119,7 +119,7 @@ def encode_layer50_prefix(qwen: Any, image: Image.Image, caption: str = "") -> t
         tags[: hidden.shape[0] - tok - 2] = 1
         return hidden, tags
 
-    from jepa_solarwm.understanding.model import _accepts_kw, _mm_types
+    from robin_state.understanding.model import _accepts_kw, _mm_types
 
     vis = qwen.processor.image_processor(images=[rgb], return_tensors="pt")
     grid = vis["image_grid_thw"]

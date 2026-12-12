@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Official WBench Navigation (158 cases) Generation & Evaluation on merged Robin-World.
 
-Uses the unified frozen `SolarWM-h3-33B-stage2-memory-merged` transformer, `asset-repair-v1`
+Uses the unified frozen `H3-33B` transformer, `asset-repair-v1`
 24x VAE, and Layer-50 multimodal conditioning from `imago_understanding_final_merged.pt`
 via `robin_world.generation.generate_trajectory_video` (4-step causal Memory rollout).
 """
@@ -44,7 +44,7 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
 
-    os.environ.setdefault("SOLARWM_H3_ATTENTION", "flash")
+    os.environ.setdefault("ROBIN_H3_ATTENTION", "flash")
     paths = resolve_release_paths(release_root=args.release_root)
     ensure_runtime_paths()
 
@@ -62,7 +62,7 @@ def main() -> None:
         torch.cuda.set_device(device)
         if not dist.is_initialized():
             dist.init_process_group(backend="nccl")
-        from solar.backends.minimax_h3.distributed import get_sp_rank, init_sequence_parallel
+        from robin_backbone.backends.minimax_h3.distributed import get_sp_rank, init_sequence_parallel
 
         init_sequence_parallel(args.sp_size)
         sp_rank = get_sp_rank()

@@ -3,7 +3,7 @@
 
 Combines:
   - Layer-50 multimodal conditioning (`imago_understanding_final_merged.pt`, transformers==5.12.1)
-  - Discrete observation world model (`RobinDiscreteWorld`: SolarWM-H3-33B + V-JEPA 2.1 + StateBridges)
+  - Discrete observation world model (`RobinDiscreteWorld`: H3-33B + V-JEPA 2.1 + StateBridges)
   - Official WorldModelBench VLM judge (`vila-ewm-qwen2-1.5b`)
 """
 

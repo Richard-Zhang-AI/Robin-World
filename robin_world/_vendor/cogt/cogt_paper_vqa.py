@@ -208,12 +208,12 @@ def configuration(args, checksum=False):
             Path(__file__).with_name("cogt_paper_cache_lock.py"),
             ROOT / "runs/puffin_cam15m_jointcalib_20261112/train_puffin.py",
             ROOT / "runs/puffin_cam15m_jointcalib_20261112/puffin_data.py",
-            *(ROOT / "JEPA-SolarWM-s3/src/jepa_solarwm/understanding" / name
+            *(ROOT / "JEPA-RobinWorld-s3/src/robin_state/understanding" / name
               for name in ("spatial_vqa.py", "dense.py", "train.py", "model.py", "geometry_weights.py", "puffin.py"))]
     recipe = recipe_configuration(args, state, manifest)
     if recipe["map_recipe"] == MIXED_RECIPE:
         code.append(Path(__file__).with_name("cogt_mixed_depth_cache.py"))
-        core = ROOT / "JEPA-SolarWM-s3/src/jepa_solarwm/understanding/cogt_sampling.py"
+        core = ROOT / "JEPA-RobinWorld-s3/src/robin_state/understanding/cogt_sampling.py"
         core_sha = digest(core)
         if manifest["cogt"].get("map_recipe_core_sha256") != core_sha:
             raise ValueError("Mixed sampler source differs from the selected bundle recipe")
@@ -323,10 +323,10 @@ def check_records(records, rows, arms):
 
 def run(args, *, cache_only=False):
     import torch
-    from jepa_solarwm.understanding.camera_text import QUESTIONS
-    from jepa_solarwm.understanding.model import chat_segment
-    from jepa_solarwm.understanding.spatial_vqa import score_vqa_prediction
-    from jepa_solarwm.understanding.train import dense_frame
+    from robin_state.understanding.camera_text import QUESTIONS
+    from robin_state.understanding.model import chat_segment
+    from robin_state.understanding.spatial_vqa import score_vqa_prediction
+    from robin_state.understanding.train import dense_frame
 
     plan = verify_plan(args)
     rank = int(os.environ.get("RANK", "0")) + args.rank_offset

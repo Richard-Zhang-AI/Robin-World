@@ -30,22 +30,22 @@ def load_memory_generator(
     *,
     device: str | torch.device = "cuda:0",
     paths: ReleasePaths | None = None,
-    wbench_solar_root: str | Path | None = None,
+    wbench_backbone_root: str | Path | None = None,
 ) -> Dict[str, Any]:
     """Load unified Stage2+Memory 33B transformer + Stage0.5 24x VAE (pure LoRA-free BF16)."""
     rel = paths or resolve_release_paths()
-    ensure_runtime_paths(solar_root=wbench_solar_root)
+    ensure_runtime_paths(backbone_root=wbench_backbone_root)
 
     from diffusers import AutoencoderKLMiniMaxH3
-    from solar.backends.minimax_h3.artifacts import load_silence_latents
-    from solar.backends.minimax_h3.optional import load_transformer
+    from robin_backbone.backends.minimax_h3.artifacts import load_silence_latents
+    from robin_backbone.backends.minimax_h3.optional import load_transformer
 
     dev = torch.device(device)
     cfg = {
         "checkpoint_path": str(rel.backbone_dir),
         "torch_dtype": "bfloat16",
         "local_files_only": True,
-        "attention_backend": os.environ.get("SOLARWM_H3_ATTENTION", "_native_cudnn"),
+        "attention_backend": os.environ.get("ROBIN_H3_ATTENTION", "_native_cudnn"),
     }
     transformer = load_transformer(cfg, device=dev).transformer
     transformer.eval().requires_grad_(False)
@@ -79,15 +79,15 @@ def generate_trajectory_video(
     sp_size: int = 1,
 ) -> torch.Tensor | None:
     """Run 4-step causal Memory rollout (`Stage2MemoryForward`, video_shift=12.0, audio_shift=3.0, anchor=0.999)."""
-    from solar.backends.minimax_h3.camera import wan_fixed_intrinsics_like
-    from solar.backends.minimax_h3.distributed import broadcast_sp_tensor, get_sp_rank
-    from solar.backends.minimax_h3.full_length import full_length_geometry
-    from solar.backends.minimax_h3.layout import patchify_video
-    from solar.backends.minimax_h3.memory_stage2_rollout import Stage2MemoryForward
-    from solar.backends.minimax_h3.sgf_rollout import H3SGFInputs, h3_sgf_rollout
-    from solar.backends.minimax_h3.stream_decode import decoded_chunks
-    from solar.backends.minimax_h3.torch_flow import sample_shifted_timestep, scale_noise
-    from solar.backends.minimax_h3.torch_prope import _invert_se3
+    from robin_backbone.backends.minimax_h3.camera import wan_fixed_intrinsics_like
+    from robin_backbone.backends.minimax_h3.distributed import broadcast_sp_tensor, get_sp_rank
+    from robin_backbone.backends.minimax_h3.full_length import full_length_geometry
+    from robin_backbone.backends.minimax_h3.layout import patchify_video
+    from robin_backbone.backends.minimax_h3.memory_stage2_rollout import Stage2MemoryForward
+    from robin_backbone.backends.minimax_h3.sgf_rollout import H3SGFInputs, h3_sgf_rollout
+    from robin_backbone.backends.minimax_h3.stream_decode import decoded_chunks
+    from robin_backbone.backends.minimax_h3.torch_flow import sample_shifted_timestep, scale_noise
+    from robin_backbone.backends.minimax_h3.torch_prope import _invert_se3
 
     dev = generator_bundle["device"]
     transformer = generator_bundle["transformer"]
@@ -214,7 +214,7 @@ def generate_video(
 ) -> Dict[str, Any]:
     """Unified request-scoped Robin-World video generator (`mode='normal'` or `mode='freeze'`).
 
-    Both modes share the exact same frozen `SolarWM-h3-33B-stage2-memory-merged` transformer,
+    Both modes share the exact same frozen `H3-33B` transformer,
     `asset-repair-v1` 24x VAE, silence latents, and `imago_understanding_final_merged.pt`
     conditioning. `freeze` mode scopes `ObservedSurfaceReadout` and visible-surface
     reprojection strictly to the current request without mutating any shared model weights.

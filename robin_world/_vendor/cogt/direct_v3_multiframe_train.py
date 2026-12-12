@@ -41,10 +41,10 @@ from cogt_paper_eval import json_safe, score_camera_records
 import cogt_paper_vqa as pvqa
 from cogt_postrepair_rank_trainstate import capture_rng, restore_rng
 from field_loss import CameraFieldLoss
-from jepa_solarwm.understanding.camera_text import QUESTIONS
-from jepa_solarwm.understanding.model import IGNORE_INDEX, ImageView, chat_segment, understanding_route
-from jepa_solarwm.understanding.spatial_vqa import score_vqa_prediction
-from jepa_solarwm.understanding.train import allreduce_mean, dense_frame
+from robin_state.understanding.camera_text import QUESTIONS
+from robin_state.understanding.model import IGNORE_INDEX, ImageView, chat_segment, understanding_route
+from robin_state.understanding.spatial_vqa import score_vqa_prediction
+from robin_state.understanding.train import allreduce_mean, dense_frame
 
 from cogt_v2_1_train import build_base_model, vfov_only_batch
 from cogt_v2_cache_camera import build_camera_manifest, load_camera_sample
@@ -643,7 +643,7 @@ class MultiFrameDirectData:
 
         # 3c. Puffin-Cam-15M shard list (excluding holdout shard 9)
         import zipfile as _zf
-        from jepa_solarwm.understanding.puffin import cam15m_shards
+        from robin_state.understanding.puffin import cam15m_shards
         self.cam15m_root = RAW_SPATIAL / "Puffin-16M/Puffin-Cam-15M"
         if self.cam15m_root.is_dir():
             self.cam15m_shards = [s for s in cam15m_shards(self.cam15m_root) if (s % 10) != 9]
@@ -858,8 +858,8 @@ def step_camera_distill_base(model, collate, data: MultiFrameDirectData, field_l
 
 def step_cam15m_direct(model, collate, data: MultiFrameDirectData, field_loss, base_cam_snap: dict[str, torch.Tensor], ordinal: int, accum: int) -> float:
     import zipfile
-    from jepa_solarwm.understanding.benchmarks import SQUARE
-    from jepa_solarwm.understanding.puffin import fit_bucket, split_caption
+    from robin_state.understanding.benchmarks import SQUARE
+    from robin_state.understanding.puffin import fit_bucket, split_caption
 
     if not data.cam15m_shards:
         row = data.ordered(data.cam_pools["lamar"], "cam:lamar", ordinal)

@@ -18,7 +18,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from jepa_solarwm.understanding.experts import _Route, experts_disabled
+from robin_state.understanding.experts import _Route, experts_disabled
 
 
 class _CoGTRoute:
@@ -574,8 +574,8 @@ def attach_cogt_v2_1(
     expert_alpha: float = 32.0,
 ) -> dict[str, list[nn.Parameter]]:
     """Upgrade an existing H3Understanding instance with CoGT v2.1 without altering Direct."""
-    from jepa_solarwm.understanding.experts import EXPERT_TARGETS, _target_linears
-    from jepa_solarwm.understanding.model import ImageView
+    from robin_state.understanding.experts import EXPERT_TARGETS, _target_linears
+    from robin_state.understanding.model import ImageView
 
     install_cogt_route_hooks()
     device = model.device
