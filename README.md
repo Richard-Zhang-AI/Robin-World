@@ -199,4 +199,4 @@ Robin-World/
 
 ## Acknowledgements
 
-We gratefully acknowledge **MiniMax-H3 (H3)**, **[Puffin-World](https://arxiv.org/abs/2609.04196)**, and **[SolarWM](https://arxiv.org/abs/2609.02886)** for laying the foundational backbone, unified spatial-world paradigm, and long-horizon world simulation framework upon which this project builds. We also thank **[Qwen3-VL](https://arxiv.org/abs/2511.21631)**, **[V-JEPA 2.1](https://arxiv.org/abs/2603.14482)**, **[DINOv3](https://arxiv.org/abs/2508.10104)**, and **[GeoThinker](https://arxiv.org/abs/2602.06037)** for their open-source contributions.
+This project builds upon **MiniMax-H3 (H3)**, **[Puffin-World](https://arxiv.org/abs/2609.04196)**, **[SolarWM](https://arxiv.org/abs/2609.02886)**, **[Qwen3-VL](https://arxiv.org/abs/2511.21631)**, **[V-JEPA 2.1](https://arxiv.org/abs/2603.14482)**, **[DINOv3](https://arxiv.org/abs/2508.10104)**, and **[GeoThinker](https://arxiv.org/abs/2602.06037)**. We thank the authors for their open-source contributions.
