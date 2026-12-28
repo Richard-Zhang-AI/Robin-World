@@ -17,7 +17,16 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-2B7A5E?style=for-the-badge" alt="License" /></a>
 </p>
 
-<img src="assets/teaser.png" alt="Robin-World Teaser" width="100%" />
+<a href="https://robin-world-model.github.io/#film">
+  <img src="assets/robin-world-preview.webp" alt="Play the full Robin-World video (2 min 8 sec) with English or Chinese captions" width="100%" />
+</a>
+
+<p>
+  <a href="https://robin-world-model.github.io/#film"><strong>Watch the full video</strong></a> &nbsp;·&nbsp; 2:08 &nbsp;·&nbsp; English and Chinese captions
+  <br>
+  <a href="https://robin-world-model.github.io/static/video/overview/robin-world-1080.mp4">1080p MP4</a> &nbsp;·&nbsp;
+  <a href="https://robin-world-model.github.io/static/video/overview/robin-world-720.mp4">720p MP4</a>
+</p>
 
 </div>
 
@@ -28,6 +37,8 @@
 > **First Unified Generation-and-Understanding Spatial Foundation Model on 33B H3** — Robin-World is the first unified model built on the 33B H3 architecture to bridge both visual generation and spatial understanding, extending H3 beyond pure video synthesis into bidirectional **world simulation**, **dense 3D geometry**, **camera perception**, and **Chain of Geometric Thought (CoGT)** spatial reasoning.
 
 **Robin-World** couples a 33B causal **H3** video diffusion transformer with a unified **Qwen3-VL** understanding backbone through shared geometric predictions, connecting all four spatial capabilities within a single model.
+
+<img src="assets/teaser.png" alt="Robin-World Teaser" width="100%" />
 
 ### Key Highlights
 
