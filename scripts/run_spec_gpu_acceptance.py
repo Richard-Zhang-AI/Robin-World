@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import gc
+from datetime import timedelta
 import hashlib
 import json
 import os
@@ -77,11 +78,11 @@ def main() -> None:
     device = torch.device("cuda", local_rank)
     torch.cuda.set_device(device)
     if args.sp_size > 1:
-        dist.init_process_group(backend="nccl")
+        dist.init_process_group(backend="nccl", timeout=timedelta(hours=6))
         sp_rank = dist.get_rank()
         from robin_backbone.backends.minimax_h3.distributed import init_sequence_parallel
 
-        init_sequence_parallel(args.sp_size)
+        init_sequence_parallel(args.sp_size, timeout=timedelta(hours=6))
     else:
         sp_rank = 0
 

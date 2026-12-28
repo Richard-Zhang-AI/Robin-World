@@ -75,7 +75,7 @@ def logical_node_data_world_size(*, world_size: int, local_world_size: int, sp_s
     return local_world_size // sp_size
 
 
-def init_sequence_parallel(sp_size: int = 1) -> H3DistributedState:
+def init_sequence_parallel(sp_size: int = 1, timeout=None) -> H3DistributedState:
     """Create H3 SP and logical-DP groups after process-group initialization."""
 
     global _STATE
@@ -102,12 +102,12 @@ def init_sequence_parallel(sp_size: int = 1) -> H3DistributedState:
     # Every process creates groups in exactly the same order.
     for dp_index in range(dp_world):
         ranks = tuple(range(dp_index * sp_size, (dp_index + 1) * sp_size))
-        group = dist.new_group(ranks=list(ranks))
+        group = dist.new_group(ranks=list(ranks), timeout=timeout)
         if rank in ranks:
             sp_group, sp_ranks = group, ranks
     for sp_index in range(sp_size):
         ranks = tuple(range(sp_index, world, sp_size))
-        group = dist.new_group(ranks=list(ranks))
+        group = dist.new_group(ranks=list(ranks), timeout=timeout)
         if rank in ranks:
             dp_group, dp_ranks = group, ranks
     if sp_size > 1 and (sp_group is None or dp_group is None):

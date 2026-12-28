@@ -43,8 +43,8 @@
 ### Key Highlights
 
 - **Unified Generation & Geometry**: Built on a shared 33B **H3** DiT backbone with separate RGB and dense-geometry output heads, jointly predicting **perspective fields** ($F$), **inverse depth** ($\rho$), and **surface normals** ($N$) for uncalibrated 3D point-map lifting and multi-frame ($T{=}8$) video geometry.
-- **Decoupled Camera & Physical-Time World Simulation**: Conditions generation on a **V-JEPA 2.1** predictive feature state $Z$ with independent camera and physical-time queries, enabling 4-step causal 24 fps navigation rollouts (**88.4** Navi. / **96.0** Geom. on WBench, **8.45** on WorldModelBench), non-sequential discrete viewpoint jumps, closed-loop camera feedback, and zero-parameter **Bullet-Time** (`freeze-observed`) synthesis.
-- **Chain of Geometric Thought (CoGT)**: Feeds self-generated dense geometric maps back into the understanding branch via spatial-grounded fusion (`SGF`) as explicit 3D evidence, and applies residual-gated camera-field fitting for orientation refinement—achieving **36/36 #1** across MegaDepth, TartanAir, and LaMAR.
+- **Decoupled Camera & Physical-Time World Simulation**: Conditions generation on a **V-JEPA 2.1** predictive feature state $Z$ with independent camera and physical-time queries, enabling 4-step causal 24 fps navigation rollouts, non-sequential discrete viewpoint jumps, closed-loop camera feedback, and zero-parameter **Bullet-Time** (`freeze-observed`) synthesis.
+- **Chain of Geometric Thought (CoGT)**: Feeds self-generated dense geometric maps back into the understanding branch via spatial-grounded fusion (`SGF`) as explicit 3D evidence, and applies residual-gated camera-field fitting for orientation refinement.
 
 ---
 
@@ -84,7 +84,7 @@ All pretrained weights and routed adapters are hosted publicly at **[Richard-ZZZ
 ```bash
 git clone https://github.com/Richard-Zhang-AI/Robin-World.git
 cd Robin-World
-pip install -e . "huggingface_hub>=0.34"
+pip install -e ".[generation]"
 ```
 
 ### 2. Download Weights from Hugging Face
@@ -93,6 +93,22 @@ pip install -e . "huggingface_hub>=0.34"
 hf download Richard-ZZZZZ/Robin-World --local-dir ./weights
 export ROBIN_RELEASE_ROOT=$(pwd)/weights
 export ROBIN_DATA_ROOT=/path/to/benchmarks  # optional, for evaluation suites
+```
+
+Expected evaluation layout under `$ROBIN_DATA_ROOT`:
+
+```text
+$ROBIN_DATA_ROOT/
+├── geocalib/{megadepth2k,tartanair,lamar2k}/{images.csv,images/}
+├── spatial_vqa/
+│   ├── cvbench_full_data/{manifest.jsonl,official_evaluator/}
+│   ├── vsi_official_data/{manifest.jsonl,READY.json,official_evaluator/,native32_frames_384/}
+│   ├── easi_all_images/mmsi_bench/manifest.jsonl
+│   └── blink/                 # prepared by scripts/blink_val.py
+├── nyuv2/
+├── stagec/{clip_store,confirmation-inputs,rebench}/
+├── world_stores/{re10k,puffin_traj}/
+└── WBench/
 ```
 
 > **Note on `understanding/imago_understanding_final_merged.pt`**: Because Hugging Face enforces a 50 GB per-file limit, the 68 GiB understanding checkpoint is hosted as four split parts (`imago_understanding_final_merged.pt.part00`–`part03`). Any `robin_world` entrypoint (or `scripts/verify_gates_1_to_3.py`) will automatically reassemble it on first load, or you may concatenate manually:
@@ -132,11 +148,18 @@ python scripts/verify_gates_1_to_3.py
 ```bash
 # 1. World Simulation: WBench-158, WorldModelBench-350, Discrete Queries, Bullet-Time, Controls
 torchrun --standalone --nproc_per_node=2 scripts/eval_wbench.py \
-  --wbench-root $ROBIN_DATA_ROOT/WBench --cases-file $ROBIN_DATA_ROOT/WBench/nav_cases_all.txt --sp-size 2 --rank $RANK --world 8
+  --wbench-root $ROBIN_DATA_ROOT/WBench --cases-file configs/wbench_nav_cases.txt --sp-size 2 --rank 0 --world 1
 python scripts/eval_worldmodelbench.py --data-root $ROBIN_DATA_ROOT --steps 6 --rank $RANK --world 16
 python scripts/eval_discrete_queries.py --data-root $ROBIN_DATA_ROOT --rank $RANK --world 8
 torchrun --standalone --nproc_per_node=2 scripts/eval_bullet_time.py --data-root $ROBIN_DATA_ROOT --worker-rank $W --worker-world 8 --sp-size 2
 python scripts/eval_world_controls.py --data-root $ROBIN_DATA_ROOT --store-name puffin_traj --max-clips 100 --rank $RANK --world 8
+
+# Closed-loop camera feedback: generate, read back the camera, correct, and regenerate
+python scripts/eval_world_controls.py --data-root $ROBIN_DATA_ROOT --store-name puffin_traj \
+  --max-clips 128 --rank 0 --world 1 --closed-loop \
+  --understanding-python /path/to/understanding-env/bin/python
+python scripts/eval_world_controls.py --data-root $ROBIN_DATA_ROOT --store-name puffin_traj \
+  --rank 0 --world 1 --closed-loop --aggregate
 
 # 2. 3D Geometry: NYUv2-654 (FP64 ROE + DSINE) & Stage-C 5-dataset + ARKitScenes T=8
 python scripts/eval_nyu654_gate4.py --data-root $ROBIN_DATA_ROOT/nyuv2 --rank $RANK --world 16
@@ -145,15 +168,34 @@ python scripts/eval_stagec_gate5.py --data-root $ROBIN_DATA_ROOT/stagec --rank $
 python scripts/eval_stagec_gate5.py --aggregate --world 16
 ```
 
+WBench reads the official case files in `WBench/data/cases/` and their initial images in `WBench/data/images/`. The included `configs/wbench_nav_cases.txt` lists the 158 navigation cases. Navigation actions are converted into 24 fps camera trajectories using the depth values in `configs/wbench_init_depth.json`.
+
+The Stage-C data directory contains `clip_store/clip-index.json` and `confirmation-inputs/plan.json`. The evaluator generates Qwen conditioning automatically. Optionally, `rebench/prefixes/rank00_of_48.pt` through `rank47_of_48.pt` can provide precomputed conditioning. The clip store and confirmation inputs include the corresponding RGB images and geometry annotations. If metadata contains absolute paths from another machine, create `path_map.json` inside `stagec/clip_store/` and `stagec/confirmation-inputs/`. Each file maps original path prefixes to directories relative to the directory containing that mapping file.
+
 ### Understanding Benchmarks (under `transformers==4.57.5`)
 
 In the understanding environment, assemble the checkpoint once before launching multiple workers. Keep all four parts until verification finishes. Allow about 211 GiB for the release and the assembled checkpoint together.
 
 ```bash
-pip install "transformers==4.57.5" pandas pyarrow
+pip install -e ".[understanding]"
 python -c "from robin_world.config import ensure_understanding_checkpoint, resolve_release_paths; ensure_understanding_checkpoint(resolve_release_paths().understanding_pt)"
+cp SHA256SUMS.txt "$ROBIN_RELEASE_ROOT/SHA256SUMS.txt"
 (cd "$ROBIN_RELEASE_ROOT" && sha256sum -c SHA256SUMS.txt)
+python -c "from robin_world.config import EXPECTED_SHA256, resolve_release_paths, sha256_file; p=resolve_release_paths().understanding_pt; assert sha256_file(p)==EXPECTED_SHA256['understanding']"
 ```
+
+CoGT uses perspective fields, inverse depth, and normals generated by the shared H3 DiT in four denoising steps. Precompute these maps in the generation environment (`transformers==5.12.1`):
+
+```bash
+export ROBIN_COGT_MAPS="$ROBIN_RELEASE_ROOT/reports/cogt_maps"
+python scripts/prepare_cogt_maps.py --task camera --data-root $ROBIN_DATA_ROOT/geocalib
+python scripts/prepare_cogt_maps.py --task vqa --data-root $ROBIN_DATA_ROOT/spatial_vqa \
+  --benches cvbench_full,mmsi_full
+python scripts/prepare_cogt_maps.py --task vqa --data-root $ROBIN_DATA_ROOT/spatial_vqa \
+  --benches vsi_official --vsi-frames 32
+```
+
+Then run the understanding evaluations in the understanding environment with the same `ROBIN_COGT_MAPS`:
 
 ```bash
 # 3. Camera Perception: MegaDepth-2k, TartanAir-2k, LaMAR-2k
@@ -164,11 +206,11 @@ ROBIN_SHARD_DIR="$(mktemp -d)" torchrun --nproc_per_node=8 scripts/eval_vqa.py -
 ROBIN_SHARD_DIR="$(mktemp -d)" torchrun --nproc_per_node=8 scripts/eval_vqa.py --data-root $ROBIN_DATA_ROOT/spatial_vqa --benches vsi_official --vsi-frames 32 --out reports/vsi.json
 ```
 
+Alternatively, pass `--generation-python /path/to/generation-env/bin/python` to either understanding evaluator to generate missing maps automatically before loading the understanding model. Use `--direct-only` for camera evaluation or `--arms direct` for spatial reasoning to run only the direct predictions. `--limit N` restricts either evaluation to a small smoke test; use the same limit when precomputing maps.
+
 #### BLINK full validation set
 
-Table 4 reports the **mean accuracy across 14 tasks** on all **1,901 validation questions**. Direct scores **70.46%** and CoGT scores **72.96%** (+2.50 percentage points). Across individual questions, Direct answers 1,333 correctly (70.12%) and CoGT answers 1,382 correctly (72.70%).
-
-The example pins the [BLINK dataset](https://huggingface.co/datasets/BLINK-Benchmark/BLINK/tree/cbb5717ea541ba92bbf9a63b99972493a1a133b8) to match the [official validation answers](https://github.com/zeyofu/BLINK_Benchmark/blob/main/eval/val_answers.json). Later revisions changed Relative Reflectance. Keep the images and labels from the same revision.
+Evaluate all **1,901** BLINK validation questions. The example pins the [BLINK dataset](https://huggingface.co/datasets/BLINK-Benchmark/BLINK/tree/cbb5717ea541ba92bbf9a63b99972493a1a133b8) to match the [official validation answers](https://github.com/zeyofu/BLINK_Benchmark/blob/main/eval/val_answers.json). Later revisions changed Relative Reflectance. Keep the images and labels from the same revision.
 
 ```bash
 BLINK_ROOT="$ROBIN_DATA_ROOT/spatial_vqa/blink"
@@ -176,25 +218,14 @@ hf download BLINK-Benchmark/BLINK --repo-type dataset \
   --revision cbb5717ea541ba92bbf9a63b99972493a1a133b8 \
   --include '*/val-*.parquet' --local-dir "$BLINK_ROOT"
 python scripts/blink_val.py "$BLINK_ROOT"
+# Generate geometry maps with the generation environment
+/path/to/generation-env/bin/python scripts/prepare_cogt_maps.py --task vqa \
+  --data-root "$ROBIN_DATA_ROOT/spatial_vqa" --benches blink1901
 ROBIN_SHARD_DIR="$(mktemp -d)" torchrun --standalone --nproc_per_node=8 scripts/eval_vqa.py \
   --data-root "$ROBIN_DATA_ROOT/spatial_vqa" --benches blink1901 --out reports/blink1901.json
 ```
 
-The evaluator preserves the order of the input panels and combines Direct and geometry-conditioned option log probabilities for CoGT. It reports `macro_pct` (the paper metric), `micro_pct` (pooled accuracy), and per-task scores. The public runner uses the bundled DA3 geometry encoder. The values above are paper results.
-
----
-
-## Main Results
-
-| Branch | Capability | Benchmark | Key Metrics | Robin-World |
-|---|---|---|---|---|
-| **Generation** | **World Simulation** | WBench (`158` navigation cases, 4 steps) | Navi. / Geom. / Dyn. / Qual. | `88.4` / `96.0` / `98.1` / `81.2` |
-| **Generation** | **Physics Adherence** | WorldModelBench (`350` videos, official judge) | Total / Frame / Temporal Commonsense | **`8.45`** (`0.93` / `0.94`, #1 on all 5 physics axes) |
-| **Generation** | **Discrete Queries** | Trajectory / Cross-View (`128` clips each) | PSNR (vs. Frozen H3) / SSIM | `20.017 dB (+3.50)` / `18.245 dB (+7.74)` |
-| **Generation** | **3D Geometry** | NYUv2 (`654` test) | AbsRel / $\delta_1$ / $\text{Rel}^P$ / Normal Mean / $\le 11.25^\circ$ / $\le 30^\circ$ | `0.0278` / `0.987` / `0.0337` / `12.3°` / `68.0%` / `89.3%` |
-| **Understanding** | **Camera Perception** | MegaDepth / TartanAir / LaMAR (`2k` each) | Roll / Pitch / vFoV err (°) & Mean AUC@1° | **36/36 #1** (`0.24° / 0.81° / 1.57°`, `60.65%` on MegaDepth) |
-| **Understanding** | **Spatial Reasoning** | CV-Bench / VSI-Bench / MMSI-Bench / BLINK (full val, 14-task mean) | Accuracy (`Direct` $\to$ `CoGT`) | `86.7→87.4%` / `73.85→76.50%` / `35.4→37.2%` / `70.46→72.96%` |
-| **Feedback Loop** | **Closed-Loop Control** | Camera Editing (`128` clips, $\eta{=}0.85$) | Mean Angular Error | `9.74° → 5.66°` (`-41.9%`; GeoCalib `-41.1%`) |
+The evaluator preserves the order of the input panels and combines Direct and geometry-conditioned option log probabilities for CoGT. It reports `micro_pct`, `macro_pct`, and per-task scores.
 
 ---
 
@@ -202,24 +233,39 @@ The evaluator preserves the order of the input panels and combines Direct and ge
 
 ```text
 Robin-World/
+├── .github/workflows/               # Continuous integration checks
 ├── assets/                          # Figures & branding assets
-├── configs/                         # Release manifest, WBench profile, and world query YAML configs
+├── configs/                         # Release manifest, WBench depth/case lists, and world query configs
 ├── robin_world/                     # Core unified Python package
 │   ├── __init__.py
 │   ├── backbone.py                  # Shared 33B H3 DiT + routed DenseStream adapter loader
 │   ├── bullet_time.py               # Zero-parameter freeze-observed & visible-surface reprojection
-│   ├── config.py                    # Portable release paths & SHA256 contract
+│   ├── cogt.py                      # 4-step shared-DiT CoGT geometry cache & residual camera refinement
+│   ├── config.py                    # Portable release paths & verified split-checkpoint assembly
 │   ├── csrc/                        # C++17 surface mesh rasterizer extension
 │   ├── discrete.py                  # Discrete observation query runner (V-JEPA 2.1 + StateBridges)
+│   ├── feedback.py                  # Closed-loop camera perception feedback controller
 │   ├── generation.py                # 4-step causal trajectory rollout & video generation
 │   ├── geometry.py                  # 1-NFE & Flow-matching 3D geometry predictors
+│   ├── stagec/                      # Temporal Stage-C geometry data, model wrapper, and metrics
 │   ├── understanding.py             # Dual-version understanding & Layer-50 conditioning wrapper
 │   ├── understanding_loader.py      # Self-contained merged understanding checkpoint loader
+│   ├── wbench.py                    # Official WBench navigation parser & balanced_v5 prompt builder
 │   └── _vendor/                     # Bundled self-contained inference modules
-├── scripts/                         # Single-image inference & official benchmark evaluators
+├── scripts/                         # Inference, CoGT map preparation, and benchmark evaluators
+├── tests/                           # CPU unit tests
+├── SHA256SUMS.txt                   # Checksums for all hosted weight files
 ├── LICENSE                          # Apache-2.0 License
 ├── pyproject.toml
 └── README.md
+```
+
+### Unit Tests
+
+Run the CPU unit tests without downloading weights:
+
+```bash
+python -m unittest discover -s tests -v
 ```
 
 ---

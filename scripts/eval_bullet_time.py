@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import gc
+from datetime import timedelta
 import json
 import math
 import os
@@ -197,11 +198,12 @@ def main() -> None:
         device = torch.device("cuda", local_rank)
         torch.cuda.set_device(device)
         if not dist.is_initialized():
-            dist.init_process_group(backend="nccl")
+            # Rank 0 builds all Bullet-Time conditions before broadcasting.
+            dist.init_process_group(backend="nccl", timeout=timedelta(hours=6))
         sp_rank = dist.get_rank()
         from robin_backbone.backends.minimax_h3.distributed import init_sequence_parallel
 
-        init_sequence_parallel(args.sp_size)
+        init_sequence_parallel(args.sp_size, timeout=timedelta(hours=6))
     else:
         device = torch.device("cuda:0")
         torch.cuda.set_device(device)

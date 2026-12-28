@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
-"""World-Simulation Query & Feedback Controls Evaluation on merged Robin-World.
+"""Discrete world-query evaluation and closed-loop camera feedback on merged Robin-World.
 
-Covers the discrete-observation and fixed-time world-query control benchmarks:
-  1. Trajectory & Cross-View discrete query synthesis (`tab:world`, `tab:world_frozen_geo`):
-     PSNR, SSIM, and downstream geometry/camera readouts with predictive state Z vs w/o Z.
-  2. Fixed-time (`t*`) point-cloud conditioned bullet-time synthesis (`tab:ablation_world_queries`):
-     PSNR, masked visible-region static consistency, and camera error.
-  3. Closed-loop camera perception feedback (`tab:ablation_world_queries_ext`, gain eta=0.85):
-     open-loop vs closed-loop angular error readback.
+Generates discrete observations and measures PSNR and SSIM. With --closed-loop,
+the understanding model reads the generated camera parameters, corrects the
+camera command (default gain 0.85), and the world model regenerates the view.
 """
 
 from __future__ import annotations
@@ -16,6 +12,7 @@ import argparse
 import gc
 import json
 import math
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -74,15 +71,29 @@ def main() -> None:
     ap.add_argument("--world", type=int, default=8)
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--aggregate", action="store_true")
+    ap.add_argument("--closed-loop", action="store_true", help="Compare open-loop and feedback-corrected camera generation")
+    ap.add_argument("--understanding-python", default=os.environ.get("ROBIN_UNDERSTANDING_PYTHON"),
+                    help="Python interpreter of the transformers 4.57.5 understanding environment")
+    ap.add_argument("--feedback-steps", type=int, default=1)
+    ap.add_argument("--feedback-gain", type=float, default=0.85)
+    ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
+    if args.closed_loop:
+        if not args.aggregate and not args.understanding_python:
+            ap.error("--closed-loop requires --understanding-python or ROBIN_UNDERSTANDING_PYTHON")
+        if args.feedback_steps < 1 or args.feedback_gain <= 0:
+            ap.error("--feedback-steps and --feedback-gain must be positive")
+        if any(int(x) <= 0 for x in args.frames.split(",") if x.strip()):
+            ap.error("Closed-loop query frames must be greater than zero")
 
     paths = resolve_release_paths(release_root=args.release_root, data_root=args.data_root)
     ensure_runtime_paths()
     out_dir = args.out or (paths.release_root / "reports/world_controls_eval")
     out_dir.mkdir(parents=True, exist_ok=True)
+    prefix = f"{args.store_name}.closed_loop" if args.closed_loop else args.store_name
 
     if args.aggregate:
-        files = [out_dir / f"{args.store_name}.r{r:02d}.jsonl" for r in range(args.world)]
+        files = [out_dir / f"{prefix}.r{r:02d}.jsonl" for r in range(args.world)]
         missing = [p.name for p in files if not p.is_file()]
         assert not missing, f"Missing shards: {missing}"
         rows = [json.loads(l) for p in files for l in p.read_text().splitlines() if l.strip()]
@@ -93,7 +104,13 @@ def main() -> None:
             "psnr_mean": round(float(np.mean([r["psnr_mean"] for r in rows])), 3),
             "ssim_mean": round(float(np.mean([r["ssim_mean"] for r in rows])), 4),
         }
-        rep = out_dir / f"{args.store_name}_summary.json"
+        if args.closed_loop:
+            from robin_world.feedback import summarize_feedback
+
+            summary.update(summarize_feedback(rows))
+            summary["feedback_gain"] = args.feedback_gain
+            summary["feedback_steps"] = args.feedback_steps
+        rep = out_dir / f"{prefix}_summary.json"
         rep.write_text(json.dumps(summary, indent=2) + "\n")
         print(json.dumps(summary, indent=2), flush=True)
         return
@@ -102,6 +119,7 @@ def main() -> None:
     store = stores / args.store_name
     rows = _select_store_rows(store, args.max_clips)[args.rank :: args.world]
     if not rows:
+        (out_dir / f"{prefix}.r{args.rank:02d}.jsonl").write_text("")
         return
     qframes = [int(x) for x in args.frames.split(",") if x.strip()]
 
@@ -121,19 +139,24 @@ def main() -> None:
     gc.collect()
     torch.cuda.empty_cache()
 
-    dw = RobinDiscreteWorld.load(device=device, paths=paths, store_root=store)
-    recs = []
-    for r in rows:
-        sid = r["sample_id"]
-        pe, tags = prefixes[sid]
-        res = dw.query_sample(r, frames=qframes, steps=args.steps, seed=42, prompt_embeds=pe, text_token_tags=tags)
-        ps_list = [psnr_ssim(p.to(device), ref.to(device)) for p, ref in zip(res.images, res.references)]
-        recs.append({
-            "sample_id": sid,
-            "psnr_mean": round(float(np.mean([x[0] for x in ps_list])), 3),
-            "ssim_mean": round(float(np.mean([x[1] for x in ps_list])), 4),
-        })
-    (out_dir / f"{args.store_name}.r{args.rank:02d}.jsonl").write_text("".join(json.dumps(x) + "\n" for x in recs))
+    if args.closed_loop:
+        from robin_world.feedback import run_closed_loop
+
+        recs = run_closed_loop(args, paths, store, rows, qframes, prefixes, device, out_dir, psnr_ssim)
+    else:
+        dw = RobinDiscreteWorld.load(device=device, paths=paths, store_root=store)
+        recs = []
+        for r in rows:
+            sid = r["sample_id"]
+            pe, tags = prefixes[sid]
+            res = dw.query_sample(r, frames=qframes, steps=args.steps, seed=args.seed, prompt_embeds=pe, text_token_tags=tags)
+            ps_list = [psnr_ssim(p.to(device), ref.to(device)) for p, ref in zip(res.images, res.references)]
+            recs.append({
+                "sample_id": sid,
+                "psnr_mean": round(float(np.mean([x[0] for x in ps_list])), 3),
+                "ssim_mean": round(float(np.mean([x[1] for x in ps_list])), 4),
+            })
+    (out_dir / f"{prefix}.r{args.rank:02d}.jsonl").write_text("".join(json.dumps(x) + "\n" for x in recs))
     print(f"[controls r{args.rank:02d}] {args.store_name} done n={len(recs)}", flush=True)
 
 

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import sys
+import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -167,25 +170,152 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+UNDERSTANDING_PART_SHA256 = (
+    "474e094f67f29f2a60c211f31d3fb99e2edbd371023c134baece899c06014990",
+    "a6afc30a01b138937d4c05cf62e6d3654077077350528e801939b94d3d3ae206",
+    "d22ac83b18a794f7e8bcc865e6938c9a40f6eb4dbf3884fe47cd499c2e79436c",
+    "4aeee001649eb82217027a3437b12259a17d717f101817adf4254404416ecc62",
+)
+
+
+@contextmanager
+def _checkpoint_lock(lock_path: Path):
+    """Exclusive inter-process lock; the OS releases it if the process exits."""
+    with lock_path.open("a+b") as f:
+        if os.name == "nt":
+            import msvcrt
+            import time
+
+            while True:
+                try:
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.5)
+            try:
+                yield
+            finally:
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+
+
+def _signature(path: Path) -> str:
+    st = path.stat()
+    return f"{st.st_size}:{st.st_mtime_ns}:{st.st_ino}"
+
+
+def _record_verified(marker: Path, target: Path) -> None:
+    fd, name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".verified.tmp", dir=target.parent)
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(f"{EXPECTED_SHA256['understanding']} {_signature(target)}\n")
+        os.replace(name, marker)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
 def ensure_understanding_checkpoint(pt_path: str | Path) -> Path:
-    """Return ``pt_path``; if missing, reassemble from ``.part*`` chunks (for >50GB Hub split)."""
+    """Return a verified understanding checkpoint, reassembling split Hub files if needed."""
     target = Path(pt_path)
+    official = target.name == "imago_understanding_final_merged.pt"
+    marker = target.with_name(f".{target.name}.verified")
+    lock_path = target.with_name(f".{target.name}.lock")
+
     if target.is_file():
-        return target
-    parts = sorted(target.parent.glob(f"{target.name}.part*"))
-    if not parts:
-        raise FileNotFoundError(
-            f"Missing understanding checkpoint {target} (and no {target.name}.part* chunks found)."
-        )
-    tmp_path = target.with_name(f".{target.name}.assembling")
-    print(f"[Robin-World] Reassembling {len(parts)} chunks into {target} ...", flush=True)
-    with tmp_path.open("wb") as out_f:
-        for part in parts:
-            with part.open("rb") as in_f:
-                while True:
-                    buf = in_f.read(32 << 20)
-                    if not buf:
-                        break
-                    out_f.write(buf)
-    tmp_path.replace(target)
+        if not official:
+            return target
+        try:
+            if marker.read_text() == f"{EXPECTED_SHA256['understanding']} {_signature(target)}\n":
+                return target
+        except FileNotFoundError:
+            pass
+        # A read-only release can still be verified without creating a lock file.
+        if not os.access(target.parent, os.W_OK):
+            actual = sha256_file(target)
+            if actual != EXPECTED_SHA256["understanding"]:
+                raise ValueError(
+                    f"Checksum mismatch for {target}: expected {EXPECTED_SHA256['understanding']}, got {actual}."
+                )
+            return target
+    elif not target.parent.is_dir():
+        raise FileNotFoundError(f"Missing understanding checkpoint {target}.")
+
+    with _checkpoint_lock(lock_path):
+        if target.is_file():
+            if official:
+                expected_marker = f"{EXPECTED_SHA256['understanding']} {_signature(target)}\n"
+                if not marker.is_file() or marker.read_text() != expected_marker:
+                    print(f"[Robin-World] Verifying {target} ...", flush=True)
+                    actual = sha256_file(target)
+                    if actual != EXPECTED_SHA256["understanding"]:
+                        raise ValueError(
+                            f"Checksum mismatch for {target}: expected {EXPECTED_SHA256['understanding']}, "
+                            f"got {actual}. Remove this assembled file and retry to rebuild it from the split parts."
+                        )
+                    _record_verified(marker, target)
+            return target
+
+        prefix = f"{target.name}.part"
+        parts = sorted(p for p in target.parent.iterdir() if p.name.startswith(prefix))
+        if not parts:
+            raise FileNotFoundError(
+                f"Missing understanding checkpoint {target} (and no {target.name}.part* chunks found)."
+            )
+        if official:
+            expected_names = [f"{prefix}{i:02d}" for i in range(len(UNDERSTANDING_PART_SHA256))]
+        else:
+            count = len(parts)
+            expected_names = [f"{prefix}{i:02d}" for i in range(count)]
+        actual_names = [p.name for p in parts]
+        missing = [name for name in expected_names if not (target.parent / name).is_file()]
+        if missing:
+            raise FileNotFoundError(
+                f"Incomplete understanding checkpoint {target}; missing parts: {', '.join(missing)}."
+            )
+        if actual_names != expected_names or any(re.fullmatch(re.escape(prefix) + r"\d{2}", n) is None for n in actual_names):
+            raise ValueError(
+                f"Unexpected checkpoint parts for {target}: {actual_names}; expected {expected_names}."
+            )
+
+        print(f"[Robin-World] Reassembling {len(parts)} chunks into {target} ...", flush=True)
+        fd, name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".assembling", dir=target.parent)
+        tmp_path = Path(name)
+        try:
+            full_hash = hashlib.sha256()
+            with os.fdopen(fd, "wb") as out_f:
+                for i, part in enumerate(parts):
+                    part_hash = hashlib.sha256()
+                    with part.open("rb") as in_f:
+                        for buf in iter(lambda: in_f.read(32 << 20), b""):
+                            out_f.write(buf)
+                            full_hash.update(buf)
+                            part_hash.update(buf)
+                    if official and part_hash.hexdigest() != UNDERSTANDING_PART_SHA256[i]:
+                        raise ValueError(
+                            f"Checksum mismatch for {part}: expected {UNDERSTANDING_PART_SHA256[i]}, "
+                            f"got {part_hash.hexdigest()}. Download this part again."
+                        )
+                if official and full_hash.hexdigest() != EXPECTED_SHA256["understanding"]:
+                    raise ValueError(
+                        f"Checksum mismatch for assembled {target}: expected {EXPECTED_SHA256['understanding']}, "
+                        f"got {full_hash.hexdigest()}."
+                    )
+                out_f.flush()
+                os.fsync(out_f.fileno())
+            # mkstemp creates a private file; use the permissions of the downloaded parts.
+            os.chmod(tmp_path, parts[0].stat().st_mode & 0o666)
+            tmp_path.replace(target)
+            if official:
+                _record_verified(marker, target)
+        finally:
+            tmp_path.unlink(missing_ok=True)
     return target

@@ -240,9 +240,11 @@ def main() -> None:
         vname = Path(items[i]["first_frame"]).stem
         pe, tags = prefixes[sid]
         res = dw.query_sample(row, frames=QUERY_FRAMES, steps=args.steps, seed=42, prompt_embeds=pe, text_token_tags=tags)
-        q0 = dw.world.query(dw.world.item(row), 51)
-        f0 = to_uint8_rgb(dw.world.decode(q0.targets.unsqueeze(0).to(device, torch.float32)))
-        keyframes = [f0] + [to_uint8_rgb(img.to(device)) for img in res.images]
+        generated = [to_uint8_rgb(img.to(device)) for img in res.images]
+        height, width = generated[0].shape[:2]
+        with Image.open(store / "samples" / sid / "first_frame.png") as initial:
+            f0 = np.asarray(initial.convert("RGB").resize((width, height), Image.Resampling.LANCZOS))
+        keyframes = [f0] + generated
         frames16 = interpolate_frames(keyframes, 16)
         rendered_frames[i] = frames16
         try:

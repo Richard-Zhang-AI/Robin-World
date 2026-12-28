@@ -2,7 +2,7 @@
 """Official Spatial Reasoning Evaluation (CV-Bench, VSI-Bench, MMSI-Bench, BLINK) on merged Robin-World.
 
 Evaluates `understanding/imago_understanding_final_merged.pt` via `load_understanding_cogt()`
-under `transformers==4.57.5` for both Direct (2D DINOv3 SGF) and CoGT (3D DA3 + generated 3D maps).
+under `transformers==4.57.5` for both Direct (2D DINOv3 SGF) and CoGT (four-step geometry from the shared H3 DiT).
 """
 
 from __future__ import annotations
@@ -22,9 +22,12 @@ import torch
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
+from robin_world.cogt import CoGTMaps, add_cogt_arguments, default_cache_dir, prepare_missing_maps
 from robin_world.config import ensure_runtime_paths, resolve_release_paths
 from robin_world.understanding import load_understanding_cogt
-from scripts.blink_val import load_blink, score_blink
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from blink_val import load_blink, score_blink
 
 
 def _gather_shards(local: list[dict], shard_dir: Path, tag: str, rank: int, world: int) -> list[dict] | None:
@@ -167,6 +170,50 @@ def _maybe_upscale(im: Image.Image, min_side: int = 448, max_side: int = 1536) -
     return im if (nw == w and nh == h) else im.resize((nw, nh), Image.BICUBIC)
 
 
+def vqa_images(bench: str, row: dict, *, logp: bool) -> list[Image.Image]:
+    """Load and preprocess the images used by the non-VSI evaluation paths."""
+    if logp and bench == "blink1901":
+        raw_imgs = [Image.open(p).convert("RGB") for p in row["images"]]
+        if len(raw_imgs) >= 2:
+            imgs = normalize_multi_images(raw_imgs, max_side=640 if len(raw_imgs) == 2 else 512)
+        else:
+            imgs = [_maybe_upscale(raw_imgs[0], min_side=512, max_side=896)]
+    elif logp and bench == "mmsi_full":
+        raw_paths = row.get("original_images") or []
+        raw_imgs = [Image.open(p).convert("RGB") for p in (raw_paths if len(raw_paths) >= 2 else [row["image"]])]
+        imgs = normalize_multi_images(raw_imgs, max_side=448) if len(raw_imgs) >= 2 else [_maybe_upscale(raw_imgs[0], min_side=448, max_side=896)]
+    elif logp:
+        with Image.open(row["image"]) as im:
+            imgs = [_maybe_upscale(im.convert("RGB"), min_side=448, max_side=896)]
+    elif bench == "mmsi_full" and len(row.get("original_images") or []) >= 2:
+        return normalize_multi_images([Image.open(p).convert("RGB") for p in row["original_images"]], max_side=448)
+    else:
+        with Image.open(row["image"]) as im:
+            return [im.convert("RGB")]
+
+    if len(imgs) == 1 and max(imgs[0].size) > 896:
+        w, h = imgs[0].size
+        s = 896.0 / max(w, h)
+        nw = max(16, int(round((w * s) / 16.0)) * 16)
+        nh = max(16, int(round((h * s) / 16.0)) * 16)
+        imgs = [imgs[0].resize((nw, nh), Image.BICUBIC)]
+    return imgs
+
+
+def iter_vqa_cogt_images(benches: dict[str, list[dict]], data_root: Path, vsi_frames: int, rank: int, world: int):
+    for bench, rows in benches.items():
+        if bench == "vsi_official":
+            vid_keys = sorted({(r["original"]["dataset"], r["original"]["scene_name"]) for r in rows})
+            for ds, sc in vid_keys[rank::world]:
+                yield from load_native_video_frames(
+                    str(data_root / "vsi_official_data/native32_frames_384" / ds / sc),
+                    n_frames=vsi_frames, jitter=0, max_side=384,
+                )
+        else:
+            for row in rows[rank::world]:
+                yield from vqa_images(bench, row, logp=bench in ("blink1901", "cvbench_full"))
+
+
 def _infer_valid_letters(question: str) -> list[str]:
     found = [ch for ch in ("A", "B", "C", "D", "E") if f"({ch})" in question or f"\n{ch}." in question or f" {ch}." in question]
     return found if len(found) >= 2 else ["A", "B", "C", "D"]
@@ -214,44 +261,25 @@ def _build_labeled_multi_prompt(model, grid, q_text: str) -> list[int]:
 @torch.inference_mode()
 def eval_mcq_logp_fusion(model, bench: str, rows: list[dict], *, rank: int, world: int) -> dict[str, list[dict]] | None:
     """High-accuracy MCQ evaluation (separate multi-image panels >=448px + 2D/3D log-prob fusion)."""
-    from cogt_v5_gen_maps import run_geo3d_multiview
     from cogt_v6_arch import cogt_memory_scope
     from robin_state.understanding.model import chat_segment
     from robin_state.understanding.train import dense_frame
 
     device = model.device
     model._cogt_task = "qa"
-    geo3d_net = model.geometry[1].net
+    cogt_maps = model._robin_cogt_maps
     opt_groups = _build_option_token_groups(model.tokenizer)
     mine = rows[rank::world]
     t0 = time.monotonic()
 
     local_dir, local_cogt = [], []
     for idx, row in enumerate(mine):
-        if bench == "blink1901":
-            raw_imgs = [Image.open(p).convert("RGB") for p in row["images"]]
-            if len(raw_imgs) >= 2:
-                ms = 640 if len(raw_imgs) == 2 else 512
-                imgs = normalize_multi_images(raw_imgs, max_side=ms)
-            else:
-                imgs = [_maybe_upscale(raw_imgs[0], min_side=512, max_side=896)]
-            q_raw = row["question"]
-        elif bench == "mmsi_full":
-            raw_paths = row.get("original_images") or []
-            raw_imgs = [Image.open(p).convert("RGB") for p in (raw_paths if len(raw_paths) >= 2 else [row["image"]])]
-            imgs = normalize_multi_images(raw_imgs, max_side=448) if len(raw_imgs) >= 2 else [_maybe_upscale(raw_imgs[0], min_side=448, max_side=896)]
+        imgs = vqa_images(bench, row, logp=True)
+        if bench == "mmsi_full" and len(imgs) >= 2:
             q_raw = clean_prompt(row["question"], mode="multi_image").rstrip()
         else:
-            with Image.open(row["image"]) as im:
-                imgs = [_maybe_upscale(im.convert("RGB"), min_side=448, max_side=896)]
             q_raw = row["question"]
 
-        if len(imgs) == 1 and max(imgs[0].size) > 896:
-            w, h = imgs[0].size
-            s = 896.0 / max(w, h)
-            nw = max(16, int(round((w * s) / 16.0)) * 16)
-            nh = max(16, int(round((h * s) / 16.0)) * 16)
-            imgs = [imgs[0].resize((nw, nh), Image.BICUBIC)]
         if bench == "blink1901" and row.get("choices"):
             valid = list("ABCD"[:len(row["choices"])])
         else:
@@ -272,8 +300,11 @@ def eval_mcq_logp_fusion(model, bench: str, rows: list[dict], *, rank: int, worl
             sc_2d = _next_token_option_scores(model, pref, prompt_ids, v_2d, opt_groups)
             pred_2d = max(valid, key=lambda c: sc_2d[c])
 
+        if cogt_maps is None:
+            local_dir.append(dict(row=row, pred=pred_2d))
+            continue
         v_3d = model.build_clean_direct_view(pix, grid, images=frames, force_3d=True)
-        pack = run_geo3d_multiview(geo3d_net, imgs, device, process_res=(392 if len(imgs) >= 2 else 504), save_max_side=320, log_cap=12.0)
+        pack = cogt_maps.pack(imgs, save_max_side=320)
         mem = model.encode_cogt_memory(
             v_3d, pack["maps"].float().to(device),
             extrinsics=pack["extrinsics"], intrinsics=pack["intrinsics"], scene_stats=pack["scene_stats"],
@@ -299,33 +330,26 @@ def eval_mcq_logp_fusion(model, bench: str, rows: list[dict], *, rank: int, worl
 def eval_non_vsi(
     model, bench: str, rows: list[dict], *, arm_name: str, is_3d: bool, use_3d_hint: bool, rank: int, world: int
 ) -> list[dict] | None:
-    from cogt_v5_gen_maps import run_geo3d_multiview
     from cogt_v6_arch import cogt_memory_scope, format_cogt_3d_hint
     from robin_state.understanding.model import chat_segment
     from robin_state.understanding.train import dense_frame
 
     device = model.device
     model._cogt_task = "qa"
-    geo3d_net = model.geometry[1].net if is_3d else None
+    cogt_maps = model._robin_cogt_maps if is_3d else None
     max_tok = 32
     t0 = time.monotonic()
 
     local = []
     mine = rows[rank::world]
     for idx, row in enumerate(mine):
+        imgs = vqa_images(bench, row, logp=False)
         if bench == "mmsi_full":
-            raw_paths = row.get("original_images") or []
-            if len(raw_paths) >= 2:
-                raw_imgs = [Image.open(p).convert("RGB") for p in raw_paths]
-                imgs = normalize_multi_images(raw_imgs, max_side=384)
+            if len(row.get("original_images") or []) >= 2:
                 q = clean_prompt(row["question"], mode="multi_image").rstrip() + "\nAnswer with the option's letter from the given choices directly."
             else:
-                with Image.open(row["image"]) as im:
-                    imgs = [im.convert("RGB")]
                 q = row["question"].rstrip() + "\nAnswer with the option's letter from the given choices directly."
         else:
-            with Image.open(row["image"]) as im:
-                imgs = [im.convert("RGB")]
             q = row["question"]
 
         pix0, grid0 = model.vision_inputs([imgs[0]])
@@ -340,7 +364,7 @@ def eval_non_vsi(
         if is_3d:
             v = model.build_clean_direct_view(pix, grid, images=frames, force_3d=True)
             proc_res = 392 if len(imgs) > 1 else 504
-            pack = run_geo3d_multiview(geo3d_net, imgs, device, process_res=proc_res, save_max_side=320, log_cap=12.0)
+            pack = cogt_maps.pack(imgs, save_max_side=320)
             mem = model.encode_cogt_memory(
                 v, pack["maps"].float().to(device),
                 extrinsics=pack["extrinsics"], intrinsics=pack["intrinsics"], scene_stats=pack["scene_stats"],
@@ -364,14 +388,13 @@ def eval_non_vsi(
 def eval_vsi(
     model, rows: list[dict], data_root: Path, *, arm_name: str, is_3d: bool, vsi_frames: int, use_3d_hint: bool, rank: int, world: int
 ) -> list[dict] | None:
-    from cogt_v5_gen_maps import run_geo3d_multiview
     from cogt_v6_arch import cogt_memory_scope, format_cogt_3d_hint
     from robin_state.understanding.model import chat_segment
     from robin_state.understanding.train import dense_frame
 
     device = model.device
     model._cogt_task = "qa"
-    geo3d_net = model.geometry[1].net if is_3d else None
+    cogt_maps = model._robin_cogt_maps if is_3d else None
     vsi_nat_root = data_root / "vsi_official_data/native32_frames_384"
     by_vid = defaultdict(list)
     for r in rows:
@@ -396,7 +419,7 @@ def eval_vsi(
         pack = None
         if is_3d:
             v = model.build_clean_direct_view(pix, grid, images=frames, force_3d=True)
-            pack = run_geo3d_multiview(geo3d_net, imgs, device, process_res=(336 if vsi_frames > 16 else 392), save_max_side=320, log_cap=12.0)
+            pack = cogt_maps.pack(imgs, save_max_side=320)
             mem = model.encode_cogt_memory(
                 v, pack["maps"].float().to(device),
                 extrinsics=pack["extrinsics"], intrinsics=pack["intrinsics"], scene_stats=pack["scene_stats"],
@@ -442,6 +465,14 @@ def load_benchmark_rows(bench: str, data_root: Path) -> list[dict]:
     raise ValueError(f"Unsupported benchmark {bench!r}")
 
 
+def limit_rows(bench: str, rows: list[dict], limit: int) -> list[dict]:
+    if bench != "vsi_official":
+        return rows[:limit]
+    videos = sorted({(r["original"]["dataset"], r["original"]["scene_name"]) for r in rows})[:limit]
+    selected = set(videos)
+    return [r for r in rows if (r["original"]["dataset"], r["original"]["scene_name"]) in selected]
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--release-root", type=Path, default=None)
@@ -453,6 +484,8 @@ def main() -> None:
     ap.add_argument("--rank", type=int, default=-1)
     ap.add_argument("--world", type=int, default=-1)
     ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--limit", type=int, default=None, help="Evaluate only the first N questions (or VSI videos) for a smoke test")
+    add_cogt_arguments(ap)
     args = ap.parse_args()
 
     paths = resolve_release_paths(release_root=args.release_root, data_root=args.data_root)
@@ -466,10 +499,23 @@ def main() -> None:
     arm_list = [x.strip() for x in args.arms.split(",") if x.strip()]
     out_path = args.out or (paths.release_root / "reports/vqa_eval.json")
     benches = {b: load_benchmark_rows(b, args.data_root) for b in bench_list}
+    if args.limit is not None:
+        if args.limit < 1:
+            ap.error("--limit must be positive")
+        benches = {b: limit_rows(b, rows, args.limit) for b, rows in benches.items()}
 
     torch.cuda.set_device(local_rank)
     device = torch.device("cuda", local_rank)
+    cogt_maps = None
+    if "cogt" in arm_list:
+        cache_dir = default_cache_dir(paths, args.cogt_maps)
+        prepare_missing_maps(
+            iter_vqa_cogt_images(benches, args.data_root, args.vsi_frames, rank, world),
+            cache_dir, paths, args.generation_python,
+        )
+        cogt_maps = CoGTMaps(cache_dir)
     model = load_understanding_cogt(device=device, paths=paths, strict_tf_version=True)
+    model._robin_cogt_maps = cogt_maps
     results = {"understanding_pt": str(paths.understanding_pt), "vsi_frames": args.vsi_frames, "arms": {}}
     logp_benches = [b for b in ("blink1901", "cvbench_full") if b in bench_list]
     for lb in logp_benches:
