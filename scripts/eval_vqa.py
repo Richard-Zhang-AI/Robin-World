@@ -24,6 +24,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from robin_world.config import ensure_runtime_paths, resolve_release_paths
 from robin_world.understanding import load_understanding_cogt
+from scripts.blink_val import load_blink, score_blink
 
 
 def _gather_shards(local: list[dict], shard_dir: Path, tag: str, rank: int, world: int) -> list[dict] | None:
@@ -116,6 +117,9 @@ def load_native_video_frames(frame_dir: str, n_frames: int = 16, jitter: int = 0
 
 
 def score_official(bench: str, rows: list[dict], data_root: Path) -> dict:
+    if bench == "blink1901":
+        return score_blink(rows)
+
     from robin_state.understanding.spatial_vqa import score_vqa_prediction
     from cogt_cvbench_score import load_official as load_cv, score as cv_score, summarize as cv_sum
     from cogt_vsi_score import load_official as load_vsi, score as vsi_score, summarize as vsi_sum
@@ -128,35 +132,6 @@ def score_official(bench: str, rows: list[dict], data_root: Path) -> dict:
             n=len(rows),
             official_pct=round(float(s_cv["official_source_balanced_pct"] or s_cv["micro_pct"]), 2),
             micro_pct=round(float(s_cv["micro_pct"]), 2),
-        )
-    if bench == "blink_p600":
-        scs = [float(score_vqa_prediction(x["pred"], x["row"]["gold"])) for x in rows]
-        by_cat = defaultdict(list)
-        for x, sc in zip(rows, scs):
-            by_cat[x["row"].get("category", "unknown")].append(sc)
-        return dict(
-            n=len(rows),
-            overall_pct=round(100.0 * sum(scs) / max(1, len(scs)), 2),
-            by_cat={k: round(100.0 * sum(v) / len(v), 2) for k, v in sorted(by_cat.items())},
-        )
-    if bench == "blink1901":
-        scs = [float(score_vqa_prediction(x["pred"], x["row"]["gold"])) for x in rows]
-        full = 100.0 * sum(scs) / max(1, len(scs))
-        prot = [sc for x, sc in zip(rows, scs) if x["row"].get("protected600")]
-        p600 = 100.0 * sum(prot) / max(1, len(prot))
-        by_cat_all, by_cat_p600 = defaultdict(list), defaultdict(list)
-        for x, sc in zip(rows, scs):
-            cat = x["row"].get("category", "unknown")
-            by_cat_all[cat].append(sc)
-            if x["row"].get("protected600"):
-                by_cat_p600[cat].append(sc)
-        return dict(
-            n=len(rows),
-            full1901_pct=round(full, 2),
-            protected600_pct=round(p600, 2),
-            n_protected600=len(prot),
-            by_cat_full1901={k: round(100.0 * sum(v) / len(v), 2) for k, v in sorted(by_cat_all.items())},
-            by_cat_protected600={k: round(100.0 * sum(v) / len(v), 2) for k, v in sorted(by_cat_p600.items())},
         )
     if bench == "mmsi_full":
         scs = [float(score_vqa_prediction(x["pred"], x["row"]["gold"])) for x in rows]
@@ -253,7 +228,7 @@ def eval_mcq_logp_fusion(model, bench: str, rows: list[dict], *, rank: int, worl
 
     local_dir, local_cogt = [], []
     for idx, row in enumerate(mine):
-        if bench == "blink_p600":
+        if bench == "blink1901":
             raw_imgs = [Image.open(p).convert("RGB") for p in row["images"]]
             if len(raw_imgs) >= 2:
                 ms = 640 if len(raw_imgs) == 2 else 512
@@ -277,7 +252,10 @@ def eval_mcq_logp_fusion(model, bench: str, rows: list[dict], *, rank: int, worl
             nw = max(16, int(round((w * s) / 16.0)) * 16)
             nh = max(16, int(round((h * s) / 16.0)) * 16)
             imgs = [imgs[0].resize((nw, nh), Image.BICUBIC)]
-        valid = _infer_valid_letters(q_raw)
+        if bench == "blink1901" and row.get("choices"):
+            valid = list("ABCD"[:len(row["choices"])])
+        else:
+            valid = _infer_valid_letters(q_raw)
 
         pix0, grid0 = model.vision_inputs([imgs[0]])
         pref = model.encode_prefix(pix0, grid0, hidden=False)
@@ -292,7 +270,7 @@ def eval_mcq_logp_fusion(model, bench: str, rows: list[dict], *, rank: int, worl
         v_2d = model.build_clean_direct_view(pix, grid, images=frames, force_3d=False)
         with cogt_memory_scope(model, None):
             sc_2d = _next_token_option_scores(model, pref, prompt_ids, v_2d, opt_groups)
-            pred_2d = max(valid, key=lambda c: sc_2d[c]) if bench == "cvbench_full" else model.generate(pref, [prompt_ids], view=v_2d, max_new_tokens=16)[0]
+            pred_2d = max(valid, key=lambda c: sc_2d[c])
 
         v_3d = model.build_clean_direct_view(pix, grid, images=frames, force_3d=True)
         pack = run_geo3d_multiview(geo3d_net, imgs, device, process_res=(392 if len(imgs) >= 2 else 504), save_max_side=320, log_cap=12.0)
@@ -329,7 +307,7 @@ def eval_non_vsi(
     device = model.device
     model._cogt_task = "qa"
     geo3d_net = model.geometry[1].net if is_3d else None
-    max_tok = 16 if bench == "blink1901" else 32
+    max_tok = 32
     t0 = time.monotonic()
 
     local = []
@@ -459,39 +437,8 @@ def load_benchmark_rows(bench: str, data_root: Path) -> list[dict]:
             if not Path(r["image"]).is_file() and (m_dir / r["image"]).is_file():
                 r["image"] = str((m_dir / r["image"]).resolve())
         return rows
-    if bench == "blink_p600":
-        p600_dir = data_root / "blink/official_p600"
-        manifest = json.loads((p600_dir / "manifest.json").read_text())
-        out = []
-        for k in sorted(manifest.keys()):
-            r = dict(manifest[k])
-            imgs = []
-            for p in r.get("images", []):
-                pp = Path(p)
-                if not pp.is_file() and (p600_dir / "images" / pp.name).is_file():
-                    pp = (p600_dir / "images" / pp.name).resolve()
-                imgs.append(str(pp))
-            r["images"] = imgs
-            out.append(r)
-        return out
     if bench == "blink1901":
-        bl_dir = data_root / "blink"
-        rows = [json.loads(l) for l in (bl_dir / "blink_val1901.jsonl").read_text().splitlines() if l.strip()]
-        keys = set((bl_dir / "eval_keys.txt").read_text().splitlines())
-        out = []
-        for r in rows:
-            img_p = Path(r["media_path"])
-            if not img_p.is_file() and (bl_dir / r["media_path"]).is_file():
-                img_p = (bl_dir / r["media_path"]).resolve()
-            out.append(dict(
-                key=r["id"],
-                category=r["category"],
-                question=r["question"],
-                gold=str(r.get("answer_letter") or r["answer"]),
-                image=str(img_p),
-                protected600=(r["id"] in keys),
-            ))
-        return out
+        return load_blink(data_root / "blink")
     raise ValueError(f"Unsupported benchmark {bench!r}")
 
 
@@ -514,18 +461,17 @@ def main() -> None:
     rank = args.rank if args.rank >= 0 else int(os.environ.get("RANK", "0"))
     world = args.world if args.world > 0 else int(os.environ.get("WORLD_SIZE", "1"))
     local_rank = int(os.environ.get("LOCAL_RANK", "0"))
-    torch.cuda.set_device(local_rank)
-    device = torch.device("cuda", local_rank)
 
-    model = load_understanding_cogt(device=device, paths=paths, strict_tf_version=True)
     bench_list = [x.strip() for x in args.benches.split(",") if x.strip()]
     arm_list = [x.strip() for x in args.arms.split(",") if x.strip()]
     out_path = args.out or (paths.release_root / "reports/vqa_eval.json")
-
     benches = {b: load_benchmark_rows(b, args.data_root) for b in bench_list}
 
+    torch.cuda.set_device(local_rank)
+    device = torch.device("cuda", local_rank)
+    model = load_understanding_cogt(device=device, paths=paths, strict_tf_version=True)
     results = {"understanding_pt": str(paths.understanding_pt), "vsi_frames": args.vsi_frames, "arms": {}}
-    logp_benches = [b for b in ("blink_p600", "cvbench_full") if b in bench_list]
+    logp_benches = [b for b in ("blink1901", "cvbench_full") if b in bench_list]
     for lb in logp_benches:
         res_lb = eval_mcq_logp_fusion(model, lb, benches[lb], rank=rank, world=world)
         if rank == 0 and res_lb is not None:

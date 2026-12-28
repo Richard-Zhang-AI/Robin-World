@@ -119,7 +119,14 @@
     },
     "spatial_qa": {
       "cvbench_2638": {"direct_official_pct": 86.65, "cogt_official_pct": 86.95},
-      "blink_protected600": {"direct_pct": 65.67, "cogt_pct": 66.67},
+      "blink1901": {
+        "source": "Robin-World technical report, Table 4 and appendix",
+        "split": "val", "questions": 1901, "tasks": 14,
+        "primary_metric": "macro_pct",
+        "direct_macro_pct": 70.46, "cogt_macro_pct": 72.96,
+        "direct_correct": 1333, "cogt_correct": 1382,
+        "direct_micro_pct": 70.12, "cogt_micro_pct": 72.70
+      },
       "mmsi_1000": {"direct_pct": 33.20, "cogt_pct": 32.10},
       "vsi_5130_32f": {
         "direct_micro_pct": 63.37,

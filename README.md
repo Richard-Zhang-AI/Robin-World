@@ -84,13 +84,13 @@ All pretrained weights and routed adapters are hosted publicly at **[Richard-ZZZ
 ```bash
 git clone https://github.com/Richard-Zhang-AI/Robin-World.git
 cd Robin-World
-pip install -e .
+pip install -e . "huggingface_hub>=0.34"
 ```
 
 ### 2. Download Weights from Hugging Face
 
 ```bash
-huggingface-cli download Richard-ZZZZZ/Robin-World --local-dir ./weights
+hf download Richard-ZZZZZ/Robin-World --local-dir ./weights
 export ROBIN_RELEASE_ROOT=$(pwd)/weights
 export ROBIN_DATA_ROOT=/path/to/benchmarks  # optional, for evaluation suites
 ```
@@ -147,15 +147,40 @@ python scripts/eval_stagec_gate5.py --aggregate --world 16
 
 ### Understanding Benchmarks (under `transformers==4.57.5`)
 
+In the understanding environment, assemble the checkpoint once before launching multiple workers. Keep all four parts until verification finishes. Allow about 211 GiB for the release and the assembled checkpoint together.
+
+```bash
+pip install "transformers==4.57.5" pandas pyarrow
+python -c "from robin_world.config import ensure_understanding_checkpoint, resolve_release_paths; ensure_understanding_checkpoint(resolve_release_paths().understanding_pt)"
+(cd "$ROBIN_RELEASE_ROOT" && sha256sum -c SHA256SUMS.txt)
+```
+
 ```bash
 # 3. Camera Perception: MegaDepth-2k, TartanAir-2k, LaMAR-2k
 torchrun --nproc_per_node=8 scripts/eval_camera.py --data-root $ROBIN_DATA_ROOT/geocalib
 
 # 4. Spatial Reasoning: CV-Bench, VSI-Bench (32f), MMSI-Bench, BLINK
-torchrun --nproc_per_node=8 scripts/eval_vqa.py --data-root $ROBIN_DATA_ROOT/spatial_vqa --benches cv_official,mmsi_official --use-3d-hint
-torchrun --nproc_per_node=8 scripts/eval_vqa.py --data-root $ROBIN_DATA_ROOT/spatial_vqa --benches vsi_official --vsi-frames 32
-torchrun --nproc_per_node=8 scripts/eval_vqa.py --data-root $ROBIN_DATA_ROOT/spatial_vqa --benches blink_p600
+ROBIN_SHARD_DIR="$(mktemp -d)" torchrun --nproc_per_node=8 scripts/eval_vqa.py --data-root $ROBIN_DATA_ROOT/spatial_vqa --benches cvbench_full,mmsi_full --use-3d-hint --out reports/cv_mmsi.json
+ROBIN_SHARD_DIR="$(mktemp -d)" torchrun --nproc_per_node=8 scripts/eval_vqa.py --data-root $ROBIN_DATA_ROOT/spatial_vqa --benches vsi_official --vsi-frames 32 --out reports/vsi.json
 ```
+
+#### BLINK full validation set
+
+Table 4 reports the **mean accuracy across 14 tasks** on all **1,901 validation questions**. Direct scores **70.46%** and CoGT scores **72.96%** (+2.50 percentage points). Across individual questions, Direct answers 1,333 correctly (70.12%) and CoGT answers 1,382 correctly (72.70%).
+
+The example pins the [BLINK dataset](https://huggingface.co/datasets/BLINK-Benchmark/BLINK/tree/cbb5717ea541ba92bbf9a63b99972493a1a133b8) to match the [official validation answers](https://github.com/zeyofu/BLINK_Benchmark/blob/main/eval/val_answers.json). Later revisions changed Relative Reflectance. Keep the images and labels from the same revision.
+
+```bash
+BLINK_ROOT="$ROBIN_DATA_ROOT/spatial_vqa/blink"
+hf download BLINK-Benchmark/BLINK --repo-type dataset \
+  --revision cbb5717ea541ba92bbf9a63b99972493a1a133b8 \
+  --include '*/val-*.parquet' --local-dir "$BLINK_ROOT"
+python scripts/blink_val.py "$BLINK_ROOT"
+ROBIN_SHARD_DIR="$(mktemp -d)" torchrun --standalone --nproc_per_node=8 scripts/eval_vqa.py \
+  --data-root "$ROBIN_DATA_ROOT/spatial_vqa" --benches blink1901 --out reports/blink1901.json
+```
+
+The evaluator preserves the order of the input panels and combines Direct and geometry-conditioned option log probabilities for CoGT. It reports `macro_pct` (the paper metric), `micro_pct` (pooled accuracy), and per-task scores. The public runner uses the bundled DA3 geometry encoder. The values above are paper results.
 
 ---
 
@@ -168,7 +193,7 @@ torchrun --nproc_per_node=8 scripts/eval_vqa.py --data-root $ROBIN_DATA_ROOT/spa
 | **Generation** | **Discrete Queries** | Trajectory / Cross-View (`128` clips each) | PSNR (vs. Frozen H3) / SSIM | `20.017 dB (+3.50)` / `18.245 dB (+7.74)` |
 | **Generation** | **3D Geometry** | NYUv2 (`654` test) | AbsRel / $\delta_1$ / $\text{Rel}^P$ / Normal Mean / $\le 11.25^\circ$ / $\le 30^\circ$ | `0.0278` / `0.987` / `0.0337` / `12.3°` / `68.0%` / `89.3%` |
 | **Understanding** | **Camera Perception** | MegaDepth / TartanAir / LaMAR (`2k` each) | Roll / Pitch / vFoV err (°) & Mean AUC@1° | **36/36 #1** (`0.24° / 0.81° / 1.57°`, `60.65%` on MegaDepth) |
-| **Understanding** | **Spatial Reasoning** | CV-Bench / VSI-Bench / MMSI-Bench / BLINK | Accuracy (`Direct` $\to$ `CoGT`) | `86.7→87.4%` / `73.85→76.50%` / `35.4→37.2%` / `65.67→66.67%` |
+| **Understanding** | **Spatial Reasoning** | CV-Bench / VSI-Bench / MMSI-Bench / BLINK (full val, 14-task mean) | Accuracy (`Direct` $\to$ `CoGT`) | `86.7→87.4%` / `73.85→76.50%` / `35.4→37.2%` / `70.46→72.96%` |
 | **Feedback Loop** | **Closed-Loop Control** | Camera Editing (`128` clips, $\eta{=}0.85$) | Mean Angular Error | `9.74° → 5.66°` (`-41.9%`; GeoCalib `-41.1%`) |
 
 ---
