@@ -13,14 +13,14 @@ HAS_TORCH = importlib.util.find_spec("torch") is not None
 
 
 def _load_script(name: str, rel_path: str):
-    if "robin_world" not in sys.modules:
-        pkg = types.ModuleType("robin_world")
-        pkg.__path__ = [str(REPO_ROOT / "robin_world")]
-        sys.modules["robin_world"] = pkg
-    if "robin_world.config" not in sys.modules:
-        cspec = importlib.util.spec_from_file_location("robin_world.config", REPO_ROOT / "robin_world" / "config.py")
+    if "spatialworld_r1" not in sys.modules:
+        pkg = types.ModuleType("spatialworld_r1")
+        pkg.__path__ = [str(REPO_ROOT / "spatialworld_r1")]
+        sys.modules["spatialworld_r1"] = pkg
+    if "spatialworld_r1.config" not in sys.modules:
+        cspec = importlib.util.spec_from_file_location("spatialworld_r1.config", REPO_ROOT / "spatialworld_r1" / "config.py")
         cmod = importlib.util.module_from_spec(cspec)
-        sys.modules["robin_world.config"] = cmod
+        sys.modules["spatialworld_r1.config"] = cmod
         cspec.loader.exec_module(cmod)
     spec = importlib.util.spec_from_file_location(name, REPO_ROOT / rel_path)
     mod = importlib.util.module_from_spec(spec)

@@ -1,5 +1,5 @@
 {
-  "release_name": "robin_world_v1_20261206",
+  "release_name": "spatialworld_r1_v1_20261206",
   "architecture": {
     "backbone": "H3-33B (pure LoRA-free BF16, 33B)",
     "vae": "H3-33B-VAE (24x temporal-spatial VAE)",

@@ -1,6 +1,6 @@
 {
   "profile_name": "h3_v18_sota",
-  "benchmark_tag": "robin_world_v19_sota",
+  "benchmark_tag": "spatialworld_r1_v19_sota",
   "backbone": "H3-33B",
   "vae": "H3-33B-VAE",
   "understanding": "imago_understanding_final_merged.pt",

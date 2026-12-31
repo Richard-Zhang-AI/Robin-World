@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Official WBench Navigation (158 cases) Generation & Evaluation on merged Robin-World.
+"""Official WBench Navigation (158 cases) Generation & Evaluation on merged SpatialWorld-R1.
 
 Uses the unified frozen `H3-33B` transformer, `asset-repair-v1`
 24x VAE, and Layer-50 multimodal conditioning from `imago_understanding_final_merged.pt`
-via `robin_world.generation.generate_trajectory_video` (4-step causal Memory rollout).
+via `spatialworld_r1.generation.generate_trajectory_video` (4-step causal Memory rollout).
 """
 
 from __future__ import annotations
@@ -27,10 +27,10 @@ from safetensors.torch import load_file
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from robin_world.config import ensure_runtime_paths, resolve_release_paths
-from robin_world.generation import generate_trajectory_video, load_memory_generator
-from robin_world.understanding import encode_generation_conditioning, load_qwen_for_generation
-from robin_world.wbench import is_official_wbench_case, load_wbench_image, prepare_wbench_case
+from spatialworld_r1.config import ensure_runtime_paths, resolve_release_paths
+from spatialworld_r1.generation import generate_trajectory_video, load_memory_generator
+from spatialworld_r1.understanding import encode_generation_conditioning, load_qwen_for_generation
+from spatialworld_r1.wbench import is_official_wbench_case, load_wbench_image, prepare_wbench_case
 
 
 def main() -> None:
@@ -46,7 +46,7 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
 
-    os.environ.setdefault("ROBIN_H3_ATTENTION", "flash")
+    os.environ.setdefault("SPATIALWORLD_R1_H3_ATTENTION", "flash")
     paths = resolve_release_paths(release_root=args.release_root)
     ensure_runtime_paths()
 
@@ -65,7 +65,7 @@ def main() -> None:
         if not dist.is_initialized():
             # Other ranks wait while the first rank loads Qwen and encodes every case.
             dist.init_process_group(backend="nccl", timeout=timedelta(hours=6))
-        from robin_backbone.backends.minimax_h3.distributed import get_sp_rank, init_sequence_parallel
+        from spatialworld_r1_backbone.backends.minimax_h3.distributed import get_sp_rank, init_sequence_parallel
 
         init_sequence_parallel(args.sp_size, timeout=timedelta(hours=6))
         sp_rank = get_sp_rank()
@@ -77,7 +77,7 @@ def main() -> None:
     def broadcast(value):
         if args.sp_size <= 1:
             return value
-        from robin_backbone.backends.minimax_h3.distributed import state
+        from spatialworld_r1_backbone.backends.minimax_h3.distributed import state
 
         sp = state()
         obj = [value if sp_rank == 0 else None]
@@ -136,7 +136,7 @@ def main() -> None:
     bundle = load_memory_generator(device=device, paths=paths)
     vae = bundle["vae"]
 
-    from robin_backbone.backends.minimax_h3.official_codec import H3_VIDEO_VAE_SEED, OfficialH3Codec
+    from spatialworld_r1_backbone.backends.minimax_h3.official_codec import H3_VIDEO_VAE_SEED, OfficialH3Codec
 
     codec = OfficialH3Codec.__new__(OfficialH3Codec)
     codec.video_vae = vae

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Discrete Observation Queries Evaluation & Visualization on Merged Robin-World.
+"""Discrete Observation Queries Evaluation & Visualization on Merged SpatialWorld-R1.
 
 Evaluates merged `H3-33B` + `imago_understanding_final_merged.pt`
 + `world/{predictor,bridges,pc_bridge}.pt` across:
   - RealEstate10K (`re10k`, 24 scenes x 3 discrete frames = 72 queries, 24 steps)
   - Puffin-Traj (`puffin_traj`, 24 scenes x 3 discrete frames = 72 queries, 24 steps)
   - WorldModelBench (`worldmodelbench`, 16 cases x 4 discrete frames = 64 queries, 6 steps)
-Generates high-res comparison contact sheets (`Anchor + GT Reference vs Robin-World Discrete Query`).
+Generates high-res comparison contact sheets (`Anchor + GT Reference vs SpatialWorld-R1 Discrete Query`).
 """
 
 from __future__ import annotations
@@ -30,9 +30,9 @@ from safetensors.torch import load_file
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from robin_world.config import ensure_runtime_paths, resolve_release_paths
-from robin_world.discrete import RobinDiscreteWorld
-from robin_world.understanding import encode_layer50_prefix, load_qwen_for_generation
+from spatialworld_r1.config import ensure_runtime_paths, resolve_release_paths
+from spatialworld_r1.discrete import SpatialWorldR1DiscreteWorld
+from spatialworld_r1.understanding import encode_layer50_prefix, load_qwen_for_generation
 
 
 def psnr_ssim(pred: torch.Tensor, ref: torch.Tensor) -> tuple[float, float]:
@@ -98,10 +98,10 @@ def save_sheet(
     draw = ImageDraw.Draw(canvas)
     mp = float(np.mean([m[0] for m in metrics]))
     ms = float(np.mean([m[1] for m in metrics]))
-    draw.text((12, 10), f"Robin-World Discrete Query | {domain} | {sid} | Mean PSNR={mp:.2f} dB, SSIM={ms:.3f}", fill=(235, 240, 248))
+    draw.text((12, 10), f"SpatialWorld-R1 Discrete Query | {domain} | {sid} | Mean PSNR={mp:.2f} dB, SSIM={ms:.3f}", fill=(235, 240, 248))
 
     anc_tile = anchor_pil.resize((tw, th), Image.Resampling.LANCZOS)
-    for r_idx, row_label in enumerate(("GT Target", "Robin-World")):
+    for r_idx, row_label in enumerate(("GT Target", "SpatialWorld-R1")):
         y = header_h + r_idx * (th + pad)
         canvas.paste(anc_tile, (pad, y))
         draw.rectangle((pad, y, pad + 112, y + 18), fill=(12, 16, 22))
@@ -210,8 +210,8 @@ def main() -> None:
         torch.cuda.empty_cache()
         print(f"[discrete r{args.rank:02d}] Qwen prefixes done ({len(tasks)} scenes) in {time.monotonic()-t0:.1f}s", flush=True)
 
-    # Pass 2: Load RobinDiscreteWorld once and evaluate all assigned domains
-    dw = RobinDiscreteWorld.load(device=device, paths=paths)
+    # Pass 2: Load SpatialWorldR1DiscreteWorld once and evaluate all assigned domains
+    dw = SpatialWorldR1DiscreteWorld.load(device=device, paths=paths)
     sheets_dir = out_dir / "sheets"
     sheets_dir.mkdir(parents=True, exist_ok=True)
     recs = []

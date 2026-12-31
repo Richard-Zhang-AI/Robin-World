@@ -3,9 +3,9 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "robin-world"
+name = "spatialworld-r1"
 version = "1.0.0"
-description = "Robin-World: Unifying 3D Spatial Reasoning and World Simulation"
+description = "SpatialWorld-R1: Unifying 3D Spatial Reasoning and World Simulation"
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "Apache-2.0"}
@@ -39,10 +39,10 @@ generation = [
 include-package-data = true
 
 [tool.setuptools.packages.find]
-include = ["robin_world*"]
+include = ["spatialworld_r1*"]
 
 [tool.setuptools.package-data]
-robin_world = [
+spatialworld_r1 = [
   "csrc/*.cpp",
   "_vendor/*.py",
   "_vendor/**/*",

@@ -1,1 +1,1 @@
-"""Official Robin-World evaluation and inference entrypoints."""
+"""Official SpatialWorld-R1 evaluation and inference entrypoints."""

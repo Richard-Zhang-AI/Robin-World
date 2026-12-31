@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Discrete world-query evaluation and closed-loop camera feedback on merged Robin-World.
+"""Discrete world-query evaluation and closed-loop camera feedback on merged SpatialWorld-R1.
 
 Generates discrete observations and measures PSNR and SSIM. With --closed-loop,
 the understanding model reads the generated camera parameters, corrects the
@@ -25,9 +25,9 @@ from PIL import Image
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from robin_world.config import ensure_runtime_paths, resolve_release_paths
-from robin_world.discrete import RobinDiscreteWorld
-from robin_world.understanding import encode_layer50_prefix, load_qwen_for_generation
+from spatialworld_r1.config import ensure_runtime_paths, resolve_release_paths
+from spatialworld_r1.discrete import SpatialWorldR1DiscreteWorld
+from spatialworld_r1.understanding import encode_layer50_prefix, load_qwen_for_generation
 
 
 def psnr_ssim(pred: torch.Tensor, ref: torch.Tensor) -> tuple[float, float]:
@@ -72,7 +72,7 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--aggregate", action="store_true")
     ap.add_argument("--closed-loop", action="store_true", help="Compare open-loop and feedback-corrected camera generation")
-    ap.add_argument("--understanding-python", default=os.environ.get("ROBIN_UNDERSTANDING_PYTHON"),
+    ap.add_argument("--understanding-python", default=os.environ.get("SPATIALWORLD_R1_UNDERSTANDING_PYTHON"),
                     help="Python interpreter of the transformers 4.57.5 understanding environment")
     ap.add_argument("--feedback-steps", type=int, default=1)
     ap.add_argument("--feedback-gain", type=float, default=0.85)
@@ -80,7 +80,7 @@ def main() -> None:
     args = ap.parse_args()
     if args.closed_loop:
         if not args.aggregate and not args.understanding_python:
-            ap.error("--closed-loop requires --understanding-python or ROBIN_UNDERSTANDING_PYTHON")
+            ap.error("--closed-loop requires --understanding-python or SPATIALWORLD_R1_UNDERSTANDING_PYTHON")
         if args.feedback_steps < 1 or args.feedback_gain <= 0:
             ap.error("--feedback-steps and --feedback-gain must be positive")
         if any(int(x) <= 0 for x in args.frames.split(",") if x.strip()):
@@ -105,7 +105,7 @@ def main() -> None:
             "ssim_mean": round(float(np.mean([r["ssim_mean"] for r in rows])), 4),
         }
         if args.closed_loop:
-            from robin_world.feedback import summarize_feedback
+            from spatialworld_r1.feedback import summarize_feedback
 
             summary.update(summarize_feedback(rows))
             summary["feedback_gain"] = args.feedback_gain
@@ -140,11 +140,11 @@ def main() -> None:
     torch.cuda.empty_cache()
 
     if args.closed_loop:
-        from robin_world.feedback import run_closed_loop
+        from spatialworld_r1.feedback import run_closed_loop
 
         recs = run_closed_loop(args, paths, store, rows, qframes, prefixes, device, out_dir, psnr_ssim)
     else:
-        dw = RobinDiscreteWorld.load(device=device, paths=paths, store_root=store)
+        dw = SpatialWorldR1DiscreteWorld.load(device=device, paths=paths, store_root=store)
         recs = []
         for r in rows:
             sid = r["sample_id"]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bullet-Time Evaluation & Case Visualization on Merged Robin-World (Stage2+Memory 33B + Unified Understanding).
+"""Bullet-Time Evaluation & Case Visualization on Merged SpatialWorld-R1 (Stage2+Memory 33B + Unified Understanding).
 
 Supports SP=2 distributed rollout (`torch.distributed.run --standalone --nproc_per_node=2`) so
 158-frame Stage2+Memory rollouts stay ~50-65 GiB/GPU and run fast across multi-GPU workers.
@@ -27,7 +27,7 @@ from safetensors.torch import load_file
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from robin_world.bullet_time import (
+from spatialworld_r1.bullet_time import (
     TriangleSurfaceRenderer,
     align_endpoint_return,
     apply_foreground_ray_stabilization,
@@ -35,9 +35,9 @@ from robin_world.bullet_time import (
     build_bullet_time_condition,
     run_bullet_time_rollout,
 )
-from robin_world.config import ensure_runtime_paths, resolve_release_paths
-from robin_world.generation import load_memory_generator
-from robin_world.understanding import encode_generation_conditioning, load_qwen_for_generation
+from spatialworld_r1.config import ensure_runtime_paths, resolve_release_paths
+from spatialworld_r1.generation import load_memory_generator
+from spatialworld_r1.understanding import encode_generation_conditioning, load_qwen_for_generation
 
 BULLET_CAPTION = (
     "Bullet time from a real photograph. Time is completely frozen. The subject, its fine details, "
@@ -128,7 +128,7 @@ def make_contact_sheet(
     draw = ImageDraw.Draw(canvas)
     st, rw, fn = metrics["stock"], metrics["freeze_raw"], metrics["freeze_final"]
     title = (
-        f"Robin-World Merged Bullet-Time | {case_name} | "
+        f"SpatialWorld-R1 Merged Bullet-Time | {case_name} | "
         f"Return MAE: {st['return_mae']:.2f}->{fn['return_mae']:.2f} | "
         f"BG Reproj MAE: {st['bg_reproj_mae']:.2f} -> {rw['bg_reproj_mae']:.2f} (raw) -> {fn['bg_reproj_mae']:.2f} (final)"
     )
@@ -179,7 +179,7 @@ def main() -> None:
     ap.add_argument("--aggregate", action="store_true")
     args = ap.parse_args()
 
-    os.environ.setdefault("ROBIN_H3_ATTENTION", "flash")
+    os.environ.setdefault("SPATIALWORLD_R1_H3_ATTENTION", "flash")
     paths = resolve_release_paths(release_root=args.release_root, data_root=args.data_root)
     ensure_runtime_paths()
     out_dir = args.out or (paths.release_root / "reports/bullet_time_eval")
@@ -201,7 +201,7 @@ def main() -> None:
             # Rank 0 builds all Bullet-Time conditions before broadcasting.
             dist.init_process_group(backend="nccl", timeout=timedelta(hours=6))
         sp_rank = dist.get_rank()
-        from robin_backbone.backends.minimax_h3.distributed import init_sequence_parallel
+        from spatialworld_r1_backbone.backends.minimax_h3.distributed import init_sequence_parallel
 
         init_sequence_parallel(args.sp_size, timeout=timedelta(hours=6))
     else:
