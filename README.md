@@ -15,15 +15,15 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-2B7A5E?style=for-the-badge" alt="License" /></a>
 </p>
 
-<a href="https://spatial-wm.github.io/#film">
+<a href="https://spatial-wm.github.io/?v=47be879a#film">
   <img src="assets/spatialwm-preview.webp" alt="Play the full SpatialWM video (2 min 8 sec) with English or Chinese captions" width="100%" />
 </a>
 
 <p>
-  <a href="https://spatial-wm.github.io/#film"><strong>Watch the full video</strong></a> &nbsp;·&nbsp; 2:08 &nbsp;·&nbsp; English and Chinese captions
+  <a href="https://spatial-wm.github.io/?v=47be879a#film"><strong>Watch the full video</strong></a> &nbsp;·&nbsp; 2:08 &nbsp;·&nbsp; English and Chinese captions
   <br>
-  <a href="https://spatial-wm.github.io/static/video/overview/spatialwm-1080.mp4?v=spatialwm-1">1080p MP4</a> &nbsp;·&nbsp;
-  <a href="https://spatial-wm.github.io/static/video/overview/spatialwm-720.mp4?v=spatialwm-1">720p MP4</a>
+  <a href="https://spatial-wm.github.io/static/video/overview/spatialwm-1080.mp4?v=spatialwm-2">1080p MP4</a> &nbsp;·&nbsp;
+  <a href="https://spatial-wm.github.io/static/video/overview/spatialwm-720.mp4?v=spatialwm-2">720p MP4</a>
 </p>
 
 </div>
