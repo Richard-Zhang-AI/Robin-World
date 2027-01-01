@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Minimal single-image 3D geometry inference CLI for SpatialWorld-R1 (Stage-I 640x864 1-NFE / ms4).
+"""Minimal single-image 3D geometry inference CLI for SpatialWM (Stage-I 640x864 1-NFE / ms4).
 
 Expects precomputed Layer-50 prefixes `(hidden, tags)` from `transformers==5.12.1`
-(`spatialworld_r1.understanding.encode_layer50_prefix`) or computes them inline when running
+(`spatialwm.understanding.encode_layer50_prefix`) or computes them inline when running
 under `transformers==5.12.1`. Saves metric depth (`.npy` meters), DSINE normals (`.npy`),
 and optional 3D point map (`.npy`) if `--vfov-deg` is supplied.
 """
@@ -22,10 +22,10 @@ from PIL import Image
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from spatialworld_r1 import SpatialWorldR1GeometryBackbone
-from spatialworld_r1.config import resolve_release_paths
-from spatialworld_r1.geometry import H_HR, W_HR, crop_box, predict_geometry_ms4
-from spatialworld_r1.understanding import encode_layer50_prefix, load_qwen_for_generation
+from spatialwm import SpatialWMGeometryBackbone
+from spatialwm.config import resolve_release_paths
+from spatialwm.geometry import H_HR, W_HR, crop_box, predict_geometry_ms4
+from spatialwm.understanding import encode_layer50_prefix, load_qwen_for_generation
 
 
 def _resize_u8(im_3hw: torch.Tensor, h: int, w: int) -> torch.Tensor:
@@ -68,7 +68,7 @@ def main() -> None:
         torch.cuda.empty_cache()
 
     # 2. Load unified DiT + dense_e2e_640 routed slot (generation_route stays bit-exact)
-    backbone = SpatialWorldR1GeometryBackbone(device=device, adapter_slot="dense_e2e_640", paths=paths)
+    backbone = SpatialWMGeometryBackbone(device=device, adapter_slot="dense_e2e_640", paths=paths)
     out = predict_geometry_ms4(backbone, im_480, prefixes, vfov_deg=args.vfov_deg, mode=args.mode)
 
     args.out_dir.mkdir(parents=True, exist_ok=True)

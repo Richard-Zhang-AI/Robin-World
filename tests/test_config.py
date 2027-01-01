@@ -13,9 +13,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def _load_config_module():
-    spec = importlib.util.spec_from_file_location("spatialworld_r1_config", REPO_ROOT / "spatialworld_r1" / "config.py")
+    spec = importlib.util.spec_from_file_location("spatialwm_config", REPO_ROOT / "spatialwm" / "config.py")
     mod = importlib.util.module_from_spec(spec)
-    sys.modules["spatialworld_r1_config"] = mod
+    sys.modules["spatialwm_config"] = mod
     spec.loader.exec_module(mod)
     return mod
 

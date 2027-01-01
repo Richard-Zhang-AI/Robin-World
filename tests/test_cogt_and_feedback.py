@@ -14,14 +14,14 @@ HAS_TORCH = importlib.util.find_spec("torch") is not None
 
 
 def _load_submodule(name: str, rel_path: str):
-    if "spatialworld_r1" not in sys.modules:
-        pkg = types.ModuleType("spatialworld_r1")
-        pkg.__path__ = [str(REPO_ROOT / "spatialworld_r1")]
-        sys.modules["spatialworld_r1"] = pkg
-    if "spatialworld_r1.config" not in sys.modules:
-        cspec = importlib.util.spec_from_file_location("spatialworld_r1.config", REPO_ROOT / "spatialworld_r1" / "config.py")
+    if "spatialwm" not in sys.modules:
+        pkg = types.ModuleType("spatialwm")
+        pkg.__path__ = [str(REPO_ROOT / "spatialwm")]
+        sys.modules["spatialwm"] = pkg
+    if "spatialwm.config" not in sys.modules:
+        cspec = importlib.util.spec_from_file_location("spatialwm.config", REPO_ROOT / "spatialwm" / "config.py")
         cmod = importlib.util.module_from_spec(cspec)
-        sys.modules["spatialworld_r1.config"] = cmod
+        sys.modules["spatialwm.config"] = cmod
         cspec.loader.exec_module(cmod)
     spec = importlib.util.spec_from_file_location(name, REPO_ROOT / rel_path)
     mod = importlib.util.module_from_spec(spec)
@@ -30,12 +30,12 @@ def _load_submodule(name: str, rel_path: str):
     return mod
 
 
-@unittest.skipUnless(HAS_TORCH, "torch is required for spatialworld_r1.cogt and spatialworld_r1.feedback")
+@unittest.skipUnless(HAS_TORCH, "torch is required for spatialwm.cogt and spatialwm.feedback")
 class TestCoGTAndFeedback(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.cogt = _load_submodule("spatialworld_r1.cogt", "spatialworld_r1/cogt.py")
-        cls.feedback = _load_submodule("spatialworld_r1.feedback", "spatialworld_r1/feedback.py")
+        cls.cogt = _load_submodule("spatialwm.cogt", "spatialwm/cogt.py")
+        cls.feedback = _load_submodule("spatialwm.feedback", "spatialwm/feedback.py")
 
     def test_refine_camera_gating(self) -> None:
         fn = self.cogt.refine_camera

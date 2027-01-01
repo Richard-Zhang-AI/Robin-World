@@ -18,9 +18,9 @@ HAS_SCIPY = importlib.util.find_spec("scipy") is not None
 
 
 def _load_wbench():
-    spec = importlib.util.spec_from_file_location("spatialworld_r1_wbench", REPO_ROOT / "spatialworld_r1" / "wbench.py")
+    spec = importlib.util.spec_from_file_location("spatialwm_wbench", REPO_ROOT / "spatialwm" / "wbench.py")
     mod = importlib.util.module_from_spec(spec)
-    sys.modules["spatialworld_r1_wbench"] = mod
+    sys.modules["spatialwm_wbench"] = mod
     spec.loader.exec_module(mod)
     return mod
 
@@ -42,7 +42,7 @@ class TestWBench(unittest.TestCase):
         for entry in depths.values():
             self.assertGreater(float(entry["p25"]), 0.0)
 
-    @unittest.skipUnless(HAS_SCIPY, "scipy is required for spatialworld_r1.wbench")
+    @unittest.skipUnless(HAS_SCIPY, "scipy is required for spatialwm.wbench")
     def test_case_detection_and_trajectories(self) -> None:
         wb = _load_wbench()
         self.assertFalse(wb.is_official_wbench_case({"id": "0", "c2w": []}))

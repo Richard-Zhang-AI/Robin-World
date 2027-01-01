@@ -1,9 +1,9 @@
 # Shared defaults. Every path comes from the environment (see configs/paths.env.example);
 # an unset variable is an error, never a silent empty path.
-schema: spatialworld_r1_state.run.v1
+schema: spatialwm_state.run.v1
 
 paths:
-  spatialworld_r1_wm_src: ${SPATIALWORLD_R1_WM_SRC}
+  spatialwm_wm_src: ${SPATIALWM_WM_SRC}
   vjepa2_root: ${VJEPA2_ROOT}
   h3_model_root: ${H3_MODEL_ROOT}
   stage0p5_checkpoint: ${STAGE0P5_CKPT}

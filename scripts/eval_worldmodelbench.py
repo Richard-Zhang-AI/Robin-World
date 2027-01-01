@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Official WorldModelBench (350 cases) Evaluation on merged SpatialWorld-R1.
+"""Official WorldModelBench (350 cases) Evaluation on merged SpatialWM.
 
 Combines:
   - Layer-50 multimodal conditioning (`imago_understanding_final_merged.pt`, transformers==5.12.1)
-  - Discrete observation world model (`SpatialWorldR1DiscreteWorld`: H3-33B + V-JEPA 2.1 + StateBridges)
+  - Discrete observation world model (`SpatialWMDiscreteWorld`: H3-33B + V-JEPA 2.1 + StateBridges)
   - Official WorldModelBench VLM judge (`vila-ewm-qwen2-1.5b`)
 """
 
@@ -30,9 +30,9 @@ from transformers import AutoImageProcessor, AutoModelForCausalLM, AutoTokenizer
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from spatialworld_r1.config import ensure_runtime_paths, resolve_release_paths
-from spatialworld_r1.discrete import SpatialWorldR1DiscreteWorld
-from spatialworld_r1.understanding import encode_layer50_prefix, load_qwen_for_generation
+from spatialwm.config import ensure_runtime_paths, resolve_release_paths
+from spatialwm.discrete import SpatialWMDiscreteWorld
+from spatialwm.understanding import encode_layer50_prefix, load_qwen_for_generation
 
 QUERY_FRAMES = (51, 102, 128, 153)
 
@@ -230,7 +230,7 @@ def main() -> None:
         gc.collect()
         torch.cuda.empty_cache()
 
-    dw = SpatialWorldR1DiscreteWorld.load(device=device, paths=paths, store_root=store)
+    dw = SpatialWMDiscreteWorld.load(device=device, paths=paths, store_root=store)
     vid_dir = out_dir / "videos"
     vid_dir.mkdir(parents=True, exist_ok=True)
     rendered_frames: dict[int, list[Image.Image]] = {}

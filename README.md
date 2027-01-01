@@ -1,6 +1,6 @@
 <div align="center">
 
-# SpatialWorld-R1: Unifying 3D Spatial Reasoning and World Simulation
+# SpatialWM: Unifying 3D Spatial Reasoning and World Simulation
 
 **Ruicheng Zhang**<sup>1,*</sup>, **Zunnan Xu**<sup>2,*</sup>, **Xinyu Wang**<sup>1</sup>, **Jun Zhou**<sup>1</sup>, **Jiankang Deng**<sup>3</sup>, **Stefanos Zafeiriou**<sup>3</sup>, **Chen Change Loy**<sup>2</sup>, **Shangchen Zhou**<sup>3</sup>
 
@@ -9,21 +9,21 @@
 <sub><sup>*</sup>Equal contribution.</sub>
 
 <p>
-  <a href="https://spatial-world-r1.github.io"><img src="https://img.shields.io/badge/Project%20Page-spatial--world--r1.github.io-1E3A5F?style=for-the-badge" alt="Project Page" /></a>
-  <a href="https://huggingface.co/Richard-ZZZZZ/SpatialWorld-R1"><img src="https://img.shields.io/badge/Weights-Richard--ZZZZZ%2FSpatialWorld--R1-FFD21E?style=for-the-badge" alt="Hugging Face Weights" /></a>
-  <a href="https://github.com/Richard-Zhang-AI/SpatialWorld-R1"><img src="https://img.shields.io/badge/Code-GitHub-181717?style=for-the-badge" alt="GitHub Code" /></a>
+  <a href="https://spatial-wm.github.io"><img src="https://img.shields.io/badge/Project%20Page-spatial--wm.github.io-1E3A5F?style=for-the-badge" alt="Project Page" /></a>
+  <a href="https://huggingface.co/Richard-ZZZZZ/SpatialWM"><img src="https://img.shields.io/badge/Weights-Richard--ZZZZZ%2FSpatialWM-FFD21E?style=for-the-badge" alt="Hugging Face Weights" /></a>
+  <a href="https://github.com/Richard-Zhang-AI/SpatialWM"><img src="https://img.shields.io/badge/Code-GitHub-181717?style=for-the-badge" alt="GitHub Code" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-2B7A5E?style=for-the-badge" alt="License" /></a>
 </p>
 
-<a href="https://spatial-world-r1.github.io/#film">
-  <img src="assets/spatialworld-r1-preview.webp" alt="Play the full SpatialWorld-R1 video (2 min 8 sec) with English or Chinese captions" width="100%" />
+<a href="https://spatial-wm.github.io/#film">
+  <img src="assets/spatialwm-preview.webp" alt="Play the full SpatialWM video (2 min 8 sec) with English or Chinese captions" width="100%" />
 </a>
 
 <p>
-  <a href="https://spatial-world-r1.github.io/#film"><strong>Watch the full video</strong></a> &nbsp;·&nbsp; 2:08 &nbsp;·&nbsp; English and Chinese captions
+  <a href="https://spatial-wm.github.io/#film"><strong>Watch the full video</strong></a> &nbsp;·&nbsp; 2:08 &nbsp;·&nbsp; English and Chinese captions
   <br>
-  <a href="https://spatial-world-r1.github.io/static/video/overview/spatialworld-r1-1080.mp4?v=sw-clean-1">1080p MP4</a> &nbsp;·&nbsp;
-  <a href="https://spatial-world-r1.github.io/static/video/overview/spatialworld-r1-720.mp4?v=sw-clean-1">720p MP4</a>
+  <a href="https://spatial-wm.github.io/static/video/overview/spatialwm-1080.mp4?v=spatialwm-1">1080p MP4</a> &nbsp;·&nbsp;
+  <a href="https://spatial-wm.github.io/static/video/overview/spatialwm-720.mp4?v=spatialwm-1">720p MP4</a>
 </p>
 
 </div>
@@ -32,11 +32,11 @@
 
 ## Overview
 
-> **First Unified Generation-and-Understanding Spatial Foundation Model on 33B H3** — SpatialWorld-R1 is the first unified model built on the 33B H3 architecture to bridge both visual generation and spatial understanding, extending H3 beyond pure video synthesis into bidirectional **world simulation**, **dense 3D geometry**, **camera perception**, and **Chain of Geometric Thought (CoGT)** spatial reasoning.
+> **First Unified Generation-and-Understanding Spatial Foundation Model on 33B H3** — SpatialWM is the first unified model built on the 33B H3 architecture to bridge both visual generation and spatial understanding, extending H3 beyond pure video synthesis into bidirectional **world simulation**, **dense 3D geometry**, **camera perception**, and **Chain of Geometric Thought (CoGT)** spatial reasoning.
 
-**SpatialWorld-R1** couples a 33B causal **H3** video diffusion transformer with a unified **Qwen3-VL** understanding backbone through shared geometric predictions, connecting all four spatial capabilities within a single model.
+**SpatialWM** couples a 33B causal **H3** video diffusion transformer with a unified **Qwen3-VL** understanding backbone through shared geometric predictions, connecting all four spatial capabilities within a single model.
 
-<img src="assets/teaser.png" alt="SpatialWorld-R1 Teaser" width="100%" />
+<img src="assets/teaser.png" alt="SpatialWM Teaser" width="100%" />
 
 ### Key Highlights
 
@@ -49,10 +49,10 @@
 ## Architecture & Model Weights
 
 <div align="center">
-  <img src="assets/architecture.png" alt="SpatialWorld-R1 Architecture" width="100%" />
+  <img src="assets/architecture.png" alt="SpatialWM Architecture" width="100%" />
 </div>
 
-All pretrained weights and routed adapters are hosted publicly at **[Richard-ZZZZZ/SpatialWorld-R1](https://huggingface.co/Richard-ZZZZZ/SpatialWorld-R1)** (`spatialworld_r1_v1_20261206`), organized into **Generation** and **Understanding** branches:
+All pretrained weights and routed adapters are hosted publicly at **[Richard-ZZZZZ/SpatialWM](https://huggingface.co/Richard-ZZZZZ/SpatialWM)** (`spatialwm_v1_20261206`), organized into **Generation** and **Understanding** branches:
 
 ### 1. Generation Branch (H3 Backbone, 3D Geometry & World Simulation)
 
@@ -80,23 +80,23 @@ All pretrained weights and routed adapters are hosted publicly at **[Richard-ZZZ
 ### 1. Install the Package
 
 ```bash
-git clone https://github.com/Richard-Zhang-AI/SpatialWorld-R1.git
-cd SpatialWorld-R1
+git clone https://github.com/Richard-Zhang-AI/SpatialWM.git
+cd SpatialWM
 pip install -e ".[generation]"
 ```
 
 ### 2. Download Weights from Hugging Face
 
 ```bash
-hf download Richard-ZZZZZ/SpatialWorld-R1 --local-dir ./weights
-export SPATIALWORLD_R1_RELEASE_ROOT=$(pwd)/weights
-export SPATIALWORLD_R1_DATA_ROOT=/path/to/benchmarks  # optional, for evaluation suites
+hf download Richard-ZZZZZ/SpatialWM --local-dir ./weights
+export SPATIALWM_RELEASE_ROOT=$(pwd)/weights
+export SPATIALWM_DATA_ROOT=/path/to/benchmarks  # optional, for evaluation suites
 ```
 
-Expected evaluation layout under `$SPATIALWORLD_R1_DATA_ROOT`:
+Expected evaluation layout under `$SPATIALWM_DATA_ROOT`:
 
 ```text
-$SPATIALWORLD_R1_DATA_ROOT/
+$SPATIALWM_DATA_ROOT/
 ├── geocalib/{megadepth2k,tartanair,lamar2k}/{images.csv,images/}
 ├── spatial_vqa/
 │   ├── cvbench_full_data/{manifest.jsonl,official_evaluator/}
@@ -109,7 +109,7 @@ $SPATIALWORLD_R1_DATA_ROOT/
 └── WBench/
 ```
 
-> **Note on `understanding/imago_understanding_final_merged.pt`**: Because Hugging Face enforces a 50 GB per-file limit, the 68 GiB understanding checkpoint is hosted as four split parts (`imago_understanding_final_merged.pt.part00`–`part03`). Any `spatialworld_r1` entrypoint (or `scripts/verify_gates_1_to_3.py`) will automatically reassemble it on first load, or you may concatenate manually:
+> **Note on `understanding/imago_understanding_final_merged.pt`**: Because Hugging Face enforces a 50 GB per-file limit, the 68 GiB understanding checkpoint is hosted as four split parts (`imago_understanding_final_merged.pt.part00`–`part03`). Any `spatialwm` entrypoint (or `scripts/verify_gates_1_to_3.py`) will automatically reassemble it on first load, or you may concatenate manually:
 > ```bash
 > cat weights/understanding/imago_understanding_final_merged.pt.part* > weights/understanding/imago_understanding_final_merged.pt
 > ```
@@ -118,8 +118,8 @@ $SPATIALWORLD_R1_DATA_ROOT/
 
 | Branch / Mode | `transformers` | Entrypoints |
 |---|---|---|
-| **Generation & Layer-50 Prefix** | `transformers==5.12.1` | `spatialworld_r1.generation`, `spatialworld_r1.bullet_time`, `spatialworld_r1.discrete`, `spatialworld_r1.geometry`, `spatialworld_r1.understanding.load_qwen_for_generation` (`experts_disabled()`) |
-| **Understanding & CoGT Evaluation** | `transformers==4.57.5` | `spatialworld_r1.understanding.load_understanding_cogt` (`understanding_loader.py::load_merged_understanding`), `scripts/eval_camera.py`, `scripts/eval_vqa.py` |
+| **Generation & Layer-50 Prefix** | `transformers==5.12.1` | `spatialwm.generation`, `spatialwm.bullet_time`, `spatialwm.discrete`, `spatialwm.geometry`, `spatialwm.understanding.load_qwen_for_generation` (`experts_disabled()`) |
+| **Understanding & CoGT Evaluation** | `transformers==4.57.5` | `spatialwm.understanding.load_understanding_cogt` (`understanding_loader.py::load_merged_understanding`), `scripts/eval_camera.py`, `scripts/eval_vqa.py` |
 
 ---
 
@@ -146,23 +146,23 @@ python scripts/verify_gates_1_to_3.py
 ```bash
 # 1. World Simulation: WBench-158, WorldModelBench-350, Discrete Queries, Bullet-Time, Controls
 torchrun --standalone --nproc_per_node=2 scripts/eval_wbench.py \
-  --wbench-root $SPATIALWORLD_R1_DATA_ROOT/WBench --cases-file configs/wbench_nav_cases.txt --sp-size 2 --rank 0 --world 1
-python scripts/eval_worldmodelbench.py --data-root $SPATIALWORLD_R1_DATA_ROOT --steps 6 --rank $RANK --world 16
-python scripts/eval_discrete_queries.py --data-root $SPATIALWORLD_R1_DATA_ROOT --rank $RANK --world 8
-torchrun --standalone --nproc_per_node=2 scripts/eval_bullet_time.py --data-root $SPATIALWORLD_R1_DATA_ROOT --worker-rank $W --worker-world 8 --sp-size 2
-python scripts/eval_world_controls.py --data-root $SPATIALWORLD_R1_DATA_ROOT --store-name puffin_traj --max-clips 100 --rank $RANK --world 8
+  --wbench-root $SPATIALWM_DATA_ROOT/WBench --cases-file configs/wbench_nav_cases.txt --sp-size 2 --rank 0 --world 1
+python scripts/eval_worldmodelbench.py --data-root $SPATIALWM_DATA_ROOT --steps 6 --rank $RANK --world 16
+python scripts/eval_discrete_queries.py --data-root $SPATIALWM_DATA_ROOT --rank $RANK --world 8
+torchrun --standalone --nproc_per_node=2 scripts/eval_bullet_time.py --data-root $SPATIALWM_DATA_ROOT --worker-rank $W --worker-world 8 --sp-size 2
+python scripts/eval_world_controls.py --data-root $SPATIALWM_DATA_ROOT --store-name puffin_traj --max-clips 100 --rank $RANK --world 8
 
 # Closed-loop camera feedback: generate, read back the camera, correct, and regenerate
-python scripts/eval_world_controls.py --data-root $SPATIALWORLD_R1_DATA_ROOT --store-name puffin_traj \
+python scripts/eval_world_controls.py --data-root $SPATIALWM_DATA_ROOT --store-name puffin_traj \
   --max-clips 128 --rank 0 --world 1 --closed-loop \
   --understanding-python /path/to/understanding-env/bin/python
-python scripts/eval_world_controls.py --data-root $SPATIALWORLD_R1_DATA_ROOT --store-name puffin_traj \
+python scripts/eval_world_controls.py --data-root $SPATIALWM_DATA_ROOT --store-name puffin_traj \
   --rank 0 --world 1 --closed-loop --aggregate
 
 # 2. 3D Geometry: NYUv2-654 (FP64 ROE + DSINE) & Stage-C 5-dataset + ARKitScenes T=8
-python scripts/eval_nyu654_gate4.py --data-root $SPATIALWORLD_R1_DATA_ROOT/nyuv2 --rank $RANK --world 16
+python scripts/eval_nyu654_gate4.py --data-root $SPATIALWM_DATA_ROOT/nyuv2 --rank $RANK --world 16
 python scripts/eval_nyu654_gate4.py --aggregate --world 16
-python scripts/eval_stagec_gate5.py --data-root $SPATIALWORLD_R1_DATA_ROOT/stagec --rank $RANK --world 16
+python scripts/eval_stagec_gate5.py --data-root $SPATIALWM_DATA_ROOT/stagec --rank $RANK --world 16
 python scripts/eval_stagec_gate5.py --aggregate --world 16
 ```
 
@@ -176,32 +176,32 @@ In the understanding environment, assemble the checkpoint once before launching 
 
 ```bash
 pip install -e ".[understanding]"
-python -c "from spatialworld_r1.config import ensure_understanding_checkpoint, resolve_release_paths; ensure_understanding_checkpoint(resolve_release_paths().understanding_pt)"
-cp SHA256SUMS.txt "$SPATIALWORLD_R1_RELEASE_ROOT/SHA256SUMS.txt"
-(cd "$SPATIALWORLD_R1_RELEASE_ROOT" && sha256sum -c SHA256SUMS.txt)
-python -c "from spatialworld_r1.config import EXPECTED_SHA256, resolve_release_paths, sha256_file; p=resolve_release_paths().understanding_pt; assert sha256_file(p)==EXPECTED_SHA256['understanding']"
+python -c "from spatialwm.config import ensure_understanding_checkpoint, resolve_release_paths; ensure_understanding_checkpoint(resolve_release_paths().understanding_pt)"
+cp SHA256SUMS.txt "$SPATIALWM_RELEASE_ROOT/SHA256SUMS.txt"
+(cd "$SPATIALWM_RELEASE_ROOT" && sha256sum -c SHA256SUMS.txt)
+python -c "from spatialwm.config import EXPECTED_SHA256, resolve_release_paths, sha256_file; p=resolve_release_paths().understanding_pt; assert sha256_file(p)==EXPECTED_SHA256['understanding']"
 ```
 
 CoGT uses perspective fields, inverse depth, and normals generated by the shared H3 DiT in four denoising steps. Precompute these maps in the generation environment (`transformers==5.12.1`):
 
 ```bash
-export SPATIALWORLD_R1_COGT_MAPS="$SPATIALWORLD_R1_RELEASE_ROOT/reports/cogt_maps"
-python scripts/prepare_cogt_maps.py --task camera --data-root $SPATIALWORLD_R1_DATA_ROOT/geocalib
-python scripts/prepare_cogt_maps.py --task vqa --data-root $SPATIALWORLD_R1_DATA_ROOT/spatial_vqa \
+export SPATIALWM_COGT_MAPS="$SPATIALWM_RELEASE_ROOT/reports/cogt_maps"
+python scripts/prepare_cogt_maps.py --task camera --data-root $SPATIALWM_DATA_ROOT/geocalib
+python scripts/prepare_cogt_maps.py --task vqa --data-root $SPATIALWM_DATA_ROOT/spatial_vqa \
   --benches cvbench_full,mmsi_full
-python scripts/prepare_cogt_maps.py --task vqa --data-root $SPATIALWORLD_R1_DATA_ROOT/spatial_vqa \
+python scripts/prepare_cogt_maps.py --task vqa --data-root $SPATIALWM_DATA_ROOT/spatial_vqa \
   --benches vsi_official --vsi-frames 32
 ```
 
-Then run the understanding evaluations in the understanding environment with the same `SPATIALWORLD_R1_COGT_MAPS`:
+Then run the understanding evaluations in the understanding environment with the same `SPATIALWM_COGT_MAPS`:
 
 ```bash
 # 3. Camera Perception: MegaDepth-2k, TartanAir-2k, LaMAR-2k
-torchrun --nproc_per_node=8 scripts/eval_camera.py --data-root $SPATIALWORLD_R1_DATA_ROOT/geocalib
+torchrun --nproc_per_node=8 scripts/eval_camera.py --data-root $SPATIALWM_DATA_ROOT/geocalib
 
 # 4. Spatial Reasoning: CV-Bench, VSI-Bench (32f), MMSI-Bench, BLINK
-SPATIALWORLD_R1_SHARD_DIR="$(mktemp -d)" torchrun --nproc_per_node=8 scripts/eval_vqa.py --data-root $SPATIALWORLD_R1_DATA_ROOT/spatial_vqa --benches cvbench_full,mmsi_full --use-3d-hint --out reports/cv_mmsi.json
-SPATIALWORLD_R1_SHARD_DIR="$(mktemp -d)" torchrun --nproc_per_node=8 scripts/eval_vqa.py --data-root $SPATIALWORLD_R1_DATA_ROOT/spatial_vqa --benches vsi_official --vsi-frames 32 --out reports/vsi.json
+SPATIALWM_SHARD_DIR="$(mktemp -d)" torchrun --nproc_per_node=8 scripts/eval_vqa.py --data-root $SPATIALWM_DATA_ROOT/spatial_vqa --benches cvbench_full,mmsi_full --use-3d-hint --out reports/cv_mmsi.json
+SPATIALWM_SHARD_DIR="$(mktemp -d)" torchrun --nproc_per_node=8 scripts/eval_vqa.py --data-root $SPATIALWM_DATA_ROOT/spatial_vqa --benches vsi_official --vsi-frames 32 --out reports/vsi.json
 ```
 
 Alternatively, pass `--generation-python /path/to/generation-env/bin/python` to either understanding evaluator to generate missing maps automatically before loading the understanding model. Use `--direct-only` for camera evaluation or `--arms direct` for spatial reasoning to run only the direct predictions. `--limit N` restricts either evaluation to a small smoke test; use the same limit when precomputing maps.
@@ -211,16 +211,16 @@ Alternatively, pass `--generation-python /path/to/generation-env/bin/python` to 
 Evaluate all **1,901** BLINK validation questions. The example pins the [BLINK dataset](https://huggingface.co/datasets/BLINK-Benchmark/BLINK/tree/cbb5717ea541ba92bbf9a63b99972493a1a133b8) to match the [official validation answers](https://github.com/zeyofu/BLINK_Benchmark/blob/main/eval/val_answers.json). Later revisions changed Relative Reflectance. Keep the images and labels from the same revision.
 
 ```bash
-BLINK_ROOT="$SPATIALWORLD_R1_DATA_ROOT/spatial_vqa/blink"
+BLINK_ROOT="$SPATIALWM_DATA_ROOT/spatial_vqa/blink"
 hf download BLINK-Benchmark/BLINK --repo-type dataset \
   --revision cbb5717ea541ba92bbf9a63b99972493a1a133b8 \
   --include '*/val-*.parquet' --local-dir "$BLINK_ROOT"
 python scripts/blink_val.py "$BLINK_ROOT"
 # Generate geometry maps with the generation environment
 /path/to/generation-env/bin/python scripts/prepare_cogt_maps.py --task vqa \
-  --data-root "$SPATIALWORLD_R1_DATA_ROOT/spatial_vqa" --benches blink1901
-SPATIALWORLD_R1_SHARD_DIR="$(mktemp -d)" torchrun --standalone --nproc_per_node=8 scripts/eval_vqa.py \
-  --data-root "$SPATIALWORLD_R1_DATA_ROOT/spatial_vqa" --benches blink1901 --out reports/blink1901.json
+  --data-root "$SPATIALWM_DATA_ROOT/spatial_vqa" --benches blink1901
+SPATIALWM_SHARD_DIR="$(mktemp -d)" torchrun --standalone --nproc_per_node=8 scripts/eval_vqa.py \
+  --data-root "$SPATIALWM_DATA_ROOT/spatial_vqa" --benches blink1901 --out reports/blink1901.json
 ```
 
 The evaluator preserves the order of the input panels and combines Direct and geometry-conditioned option log probabilities for CoGT. It reports `micro_pct`, `macro_pct`, and per-task scores.
@@ -230,11 +230,11 @@ The evaluator preserves the order of the input panels and combines Direct and ge
 ## Repository Structure
 
 ```text
-SpatialWorld-R1/
+SpatialWM/
 ├── .github/workflows/               # Continuous integration checks
 ├── assets/                          # Figures & branding assets
 ├── configs/                         # Release manifest, WBench depth/case lists, and world query configs
-├── spatialworld_r1/                 # Core unified Python package
+├── spatialwm/                       # Core unified Python package
 │   ├── __init__.py
 │   ├── backbone.py                  # Shared 33B H3 DiT + routed DenseStream adapter loader
 │   ├── bullet_time.py               # Zero-parameter freeze-observed & visible-surface reprojection
@@ -271,8 +271,8 @@ python -m unittest discover -s tests -v
 ## Citation
 
 ```bibtex
-@article{zhang2026spatialworldr1,
-  title={SpatialWorld-R1: Unifying 3D Spatial Reasoning and World Simulation},
+@article{zhang2026spatialwm,
+  title={SpatialWM: Unifying 3D Spatial Reasoning and World Simulation},
   author={Zhang, Ruicheng and Xu, Zunnan and Wang, Xinyu and Zhou, Jun and Deng, Jiankang and Zafeiriou, Stefanos and Loy, Chen Change and Zhou, Shangchen},
   journal={arXiv preprint},
   year={2026}

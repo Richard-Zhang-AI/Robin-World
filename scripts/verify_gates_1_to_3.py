@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gate 1, Gate 2, and Gate 3 verification for SpatialWorld-R1 unified release.
+"""Gate 1, Gate 2, and Gate 3 verification for SpatialWM unified release.
 
 Gate 1: SHA256 & schema (605 BF16 tensors / 333,311,744 params) for dense_e2e_640, dense_flow20_video, and understanding.
 Gate 2: Native video generation bit-exactness (generation_route_max_abs_diff == 0.0) with both geometry slots loaded.
@@ -22,8 +22,8 @@ from safetensors.torch import load_file
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from spatialworld_r1.backbone import SpatialWorldR1GeometryBackbone, generation_route, understanding_route
-from spatialworld_r1.config import (
+from spatialwm.backbone import SpatialWMGeometryBackbone, generation_route, understanding_route
+from spatialwm.config import (
     EXPECTED_GEOMETRY_PARAMS,
     EXPECTED_GEOMETRY_TENSORS,
     EXPECTED_SHA256,
@@ -32,7 +32,7 @@ from spatialworld_r1.config import (
     resolve_release_paths,
     sha256_file,
 )
-from spatialworld_r1.understanding import encode_layer50_prefix, load_qwen_for_generation
+from spatialwm.understanding import encode_layer50_prefix, load_qwen_for_generation
 
 
 def run_gate1(paths) -> dict:
@@ -64,7 +64,7 @@ def run_gate1(paths) -> dict:
 
 @torch.no_grad()
 def run_gate2(paths, device: torch.device) -> dict:
-    bb = SpatialWorldR1GeometryBackbone(device=device, adapter_slot=None, with_vae=False, paths=paths)
+    bb = SpatialWMGeometryBackbone(device=device, adapter_slot=None, with_vae=False, paths=paths)
     model = bb.dense
     g = torch.Generator(device=device).manual_seed(12345)
     kf = torch.randn((1, 24, 1, 40, 54), device=device, generator=g, dtype=torch.float32)

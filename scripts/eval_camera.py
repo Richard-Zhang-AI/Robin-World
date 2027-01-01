@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Official 3x2k Camera Perception Evaluation (MegaDepth-2k, TartanAir-2k, LaMAR-2k) on merged SpatialWorld-R1.
+"""Official 3x2k Camera Perception Evaluation (MegaDepth-2k, TartanAir-2k, LaMAR-2k) on merged SpatialWM.
 
 Evaluates `understanding/imago_understanding_final_merged.pt` via `load_understanding_cogt()`
 under `transformers==4.57.5`, reporting all 12 GeoCalib metrics (Roll/Pitch/vFoV median error
@@ -25,9 +25,9 @@ import torch.distributed as dist
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from spatialworld_r1.cogt import CoGTMaps, add_cogt_arguments, default_cache_dir, prepare_missing_maps, refine_camera
-from spatialworld_r1.config import ensure_runtime_paths, resolve_release_paths
-from spatialworld_r1.understanding import load_understanding_cogt
+from spatialwm.cogt import CoGTMaps, add_cogt_arguments, default_cache_dir, prepare_missing_maps, refine_camera
+from spatialwm.config import ensure_runtime_paths, resolve_release_paths
+from spatialwm.understanding import load_understanding_cogt
 
 
 def _wrap_roll(deg: float) -> float:
@@ -54,7 +54,7 @@ def _sym_flip(cam: list[float] | None) -> list[float] | None:
 
 
 def _to_full(cam, scale: float) -> list[float] | None:
-    from spatialworld_r1_state.understanding.benchmarks import full_vfov
+    from spatialwm_state.understanding.benchmarks import full_vfov
 
     if cam is None or len(cam) != 3 or not all(map(math.isfinite, cam)) or not (0.0 < float(cam[2]) < 180.0):
         return None
@@ -64,7 +64,7 @@ def _to_full(cam, scale: float) -> list[float] | None:
 @torch.no_grad()
 def _predict_batch(model, q_dir: list[int], imgs: list[Image.Image], cogt_maps=None) -> list[tuple[float, float, float] | None]:
     from cogt_v6_arch import cogt_memory_scope
-    from spatialworld_r1_state.understanding.train import dense_frame
+    from spatialwm_state.understanding.train import dense_frame
 
     out: list[tuple[float, float, float] | None] = [None] * len(imgs)
     if cogt_maps is not None:
@@ -152,10 +152,10 @@ def main() -> None:
     ensure_runtime_paths()
 
     from cogt_paper_eval import load_truth
-    from spatialworld_r1_state.understanding.benchmarks import SQUARE
-    from spatialworld_r1_state.understanding.camera_text import QUESTIONS
-    from spatialworld_r1_state.understanding.model import chat_segment
-    from spatialworld_r1_state.understanding.puffin import to_bucket
+    from spatialwm_state.understanding.benchmarks import SQUARE
+    from spatialwm_state.understanding.camera_text import QUESTIONS
+    from spatialwm_state.understanding.model import chat_segment
+    from spatialwm_state.understanding.puffin import to_bucket
 
     rank = args.rank if args.rank >= 0 else int(os.environ.get("RANK", "0"))
     world = args.world if args.world > 0 else int(os.environ.get("WORLD_SIZE", "1"))

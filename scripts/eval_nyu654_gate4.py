@@ -21,10 +21,10 @@ from PIL import Image
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from spatialworld_r1.backbone import SpatialWorldR1GeometryBackbone
-from spatialworld_r1.config import ensure_runtime_paths, resolve_release_paths
-from spatialworld_r1.geometry import H_HR, W_HR, crop_box, intrinsics_from_vfov, predict_geometry_ms4
-from spatialworld_r1.understanding import encode_layer50_prefix, load_qwen_for_generation
+from spatialwm.backbone import SpatialWMGeometryBackbone
+from spatialwm.config import ensure_runtime_paths, resolve_release_paths
+from spatialwm.geometry import H_HR, W_HR, crop_box, intrinsics_from_vfov, predict_geometry_ms4
+from spatialwm.understanding import encode_layer50_prefix, load_qwen_for_generation
 
 def _resize_u8(im_3hw: torch.Tensor, h: int, w: int) -> torch.Tensor:
     return F.interpolate(im_3hw[None].float(), size=(h, w), mode="bilinear", align_corners=False)[0].round().clamp(0, 255).to(torch.uint8)
@@ -134,7 +134,7 @@ def run_worker(
     print(f"[gate4 r{rank:02d}] prefixes done ({len(my_idxs)} imgs) in {time.monotonic()-t0:.1f}s", flush=True)
 
     # Pass 2: 1-NFE Stage-I Evaluation (`dense_e2e_640`)
-    bb = SpatialWorldR1GeometryBackbone(device=device, adapter_slot="dense_e2e_640", with_vae=True, paths=paths)
+    bb = SpatialWMGeometryBackbone(device=device, adapter_slot="dense_e2e_640", with_vae=True, paths=paths)
     vfov_map = json.loads(vfov_json.read_text()) if (vfov_json is not None and vfov_json.is_file()) else {}
 
     rows = []

@@ -3,9 +3,9 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "spatialworld-r1"
+name = "spatialwm"
 version = "1.0.0"
-description = "SpatialWorld-R1: Unifying 3D Spatial Reasoning and World Simulation"
+description = "SpatialWM: Unifying 3D Spatial Reasoning and World Simulation"
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "Apache-2.0"}
@@ -39,10 +39,10 @@ generation = [
 include-package-data = true
 
 [tool.setuptools.packages.find]
-include = ["spatialworld_r1*"]
+include = ["spatialwm*"]
 
 [tool.setuptools.package-data]
-spatialworld_r1 = [
+spatialwm = [
   "csrc/*.cpp",
   "_vendor/*.py",
   "_vendor/**/*",

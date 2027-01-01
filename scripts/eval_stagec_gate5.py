@@ -22,15 +22,15 @@ import torch
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from spatialworld_r1.config import ensure_runtime_paths, resolve_release_paths, sha256_file
+from spatialwm.config import ensure_runtime_paths, resolve_release_paths, sha256_file
 
 
 def _generate_prefixes(paths, device, shards, store, dn_all, conf_plan, pbae):
     """Encode the middle frame of each video and each single image, matching geometry training."""
     import gc
     from PIL import Image
-    from spatialworld_r1.stagec.clip_data import J
-    from spatialworld_r1.understanding import encode_layer50_prefix, load_qwen_for_generation
+    from spatialwm.stagec.clip_data import J
+    from spatialwm.understanding import encode_layer50_prefix, load_qwen_for_generation
 
     generated = {}
     qwen = load_qwen_for_generation(device=device, paths=paths, strict_tf_version=True)
@@ -63,12 +63,12 @@ def run_worker(paths, *, data_root: Path, out_dir: Path, rank: int, world: int) 
     conf_dir = data_root / "confirmation-inputs"
     release_ds = data_root / "clip_store"
 
-    from spatialworld_r1.stagec.clip_data import ClipStore, J
-    from spatialworld_r1.stagec.model import MAPS, load_model
-    from spatialworld_r1.stagec.unified_eval import to_video, unified_prediction, read
-    from spatialworld_r1.stagec.unified_six import metrics as video_metrics_fn
-    from spatialworld_r1.stagec.stage2_eval_geometry_48gpu import eval_dn_frame, DN_DATASETS
-    from spatialworld_r1.stagec import pose_balanced_arkit_eval as pbae
+    from spatialwm.stagec.clip_data import ClipStore, J
+    from spatialwm.stagec.model import MAPS, load_model
+    from spatialwm.stagec.unified_eval import to_video, unified_prediction, read
+    from spatialwm.stagec.unified_six import metrics as video_metrics_fn
+    from spatialwm.stagec.stage2_eval_geometry_48gpu import eval_dn_frame, DN_DATASETS
+    from spatialwm.stagec import pose_balanced_arkit_eval as pbae
 
     out_dir.mkdir(parents=True, exist_ok=True)
     out_file = out_dir / f"r{rank:02d}_of_{world:02d}.json"

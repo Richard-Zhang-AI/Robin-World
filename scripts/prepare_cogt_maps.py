@@ -15,8 +15,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-from spatialworld_r1.cogt import default_cache_dir, generate_map_cache
-from spatialworld_r1.config import ensure_runtime_paths, resolve_release_paths
+from spatialwm.cogt import default_cache_dir, generate_map_cache
+from spatialwm.config import ensure_runtime_paths, resolve_release_paths
 
 
 def main() -> None:
@@ -72,8 +72,8 @@ def main() -> None:
             yield from iter_vqa_cogt_images(benches, args.data_root, args.vsi_frames, rank, world)
         else:
             from cogt_paper_eval import load_truth
-            from spatialworld_r1_state.understanding.benchmarks import SQUARE
-            from spatialworld_r1_state.understanding.puffin import to_bucket
+            from spatialwm_state.understanding.benchmarks import SQUARE
+            from spatialwm_state.understanding.puffin import to_bucket
 
             names = (args.benches or "megadepth2k,tartanair,lamar2k").split(",")
             for name in names:

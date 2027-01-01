@@ -1,1 +1,1 @@
-"""Official SpatialWorld-R1 evaluation and inference entrypoints."""
+"""Official SpatialWM evaluation and inference entrypoints."""

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unified Spec Acceptance & A/B Comparison Benchmark for SpatialWorld-R1 Bullet-Time.
+"""Unified Spec Acceptance & A/B Comparison Benchmark for SpatialWM Bullet-Time.
 
 Implements the exact acceptance contract from the Bullet-Time handoff spec:
   1. `ordinary_camera` (`re10k__f088c85322065722__f006`) normal dynamic camera parity (`--run-gpu`).
@@ -10,7 +10,7 @@ Implements the exact acceptance contract from the Bullet-Time handoff spec:
   4. `v37_kneeboard` Spec-Baseline vs Current-Unified (`+foreground_ray_stabilization`) A/B comparison.
 
 Supports `--cpu-ab` (runs locally or on CPU using decoded model outputs + C++17 mesh rasterizer)
-and `--run-gpu` (runs full SP=2 GPU inference via unified `spatialworld_r1.generation.generate_video`).
+and `--run-gpu` (runs full SP=2 GPU inference via unified `spatialwm.generation.generate_video`).
 """
 
 from __future__ import annotations
@@ -32,12 +32,12 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DATA_ROOT = Path(os.environ.get("SPATIALWORLD_R1_BT_SPEC_DATA_ROOT", str(REPO_ROOT / "spec_data")))
+DATA_ROOT = Path(os.environ.get("SPATIALWM_BT_SPEC_DATA_ROOT", str(REPO_ROOT / "spec_data")))
 
 
 def _load_surface_lib() -> ctypes.CDLL:
-    csrc = REPO_ROOT / "spatialworld_r1/csrc/surface_mesh.cpp"
-    cache_dir = Path.home() / ".cache/spatialworld_r1"
+    csrc = REPO_ROOT / "spatialwm/csrc/surface_mesh.cpp"
+    cache_dir = Path.home() / ".cache/spatialwm"
     cache_dir.mkdir(parents=True, exist_ok=True)
     tag = hashlib.sha256(csrc.read_bytes()).hexdigest()[:12]
     so_path = cache_dir / f"surface-mesh-{tag}.so"

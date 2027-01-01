@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Official Spatial Reasoning Evaluation (CV-Bench, VSI-Bench, MMSI-Bench, BLINK) on merged SpatialWorld-R1.
+"""Official Spatial Reasoning Evaluation (CV-Bench, VSI-Bench, MMSI-Bench, BLINK) on merged SpatialWM.
 
 Evaluates `understanding/imago_understanding_final_merged.pt` via `load_understanding_cogt()`
 under `transformers==4.57.5` for both Direct (2D DINOv3 SGF) and CoGT (four-step geometry from the shared H3 DiT).
@@ -22,9 +22,9 @@ import torch
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from spatialworld_r1.cogt import CoGTMaps, add_cogt_arguments, default_cache_dir, prepare_missing_maps
-from spatialworld_r1.config import ensure_runtime_paths, resolve_release_paths
-from spatialworld_r1.understanding import load_understanding_cogt
+from spatialwm.cogt import CoGTMaps, add_cogt_arguments, default_cache_dir, prepare_missing_maps
+from spatialwm.config import ensure_runtime_paths, resolve_release_paths
+from spatialwm.understanding import load_understanding_cogt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from blink_val import load_blink, score_blink
@@ -123,7 +123,7 @@ def score_official(bench: str, rows: list[dict], data_root: Path) -> dict:
     if bench == "blink1901":
         return score_blink(rows)
 
-    from spatialworld_r1_state.understanding.spatial_vqa import score_vqa_prediction
+    from spatialwm_state.understanding.spatial_vqa import score_vqa_prediction
     from cogt_cvbench_score import load_official as load_cv, score as cv_score, summarize as cv_sum
     from cogt_vsi_score import load_official as load_vsi, score as vsi_score, summarize as vsi_sum
 
@@ -234,7 +234,7 @@ def _build_option_token_groups(tokenizer) -> dict[str, list[int]]:
 @torch.inference_mode()
 def _next_token_option_scores(model, prefix, prompt_ids: list[int], view, option_tok_groups: dict[str, list[int]]) -> dict[str, float]:
     import torch.nn.functional as F
-    from spatialworld_r1_state.understanding.model import growing_cache
+    from spatialwm_state.understanding.model import growing_cache
 
     step = torch.as_tensor([prompt_ids], dtype=torch.long, device=model.device)
     embeds, positions, slots = model.segment_inputs(prefix, step, view)
@@ -247,7 +247,7 @@ def _next_token_option_scores(model, prefix, prompt_ids: list[int], view, option
 
 
 def _build_labeled_multi_prompt(model, grid, q_text: str) -> list[int]:
-    from spatialworld_r1_state.understanding.model import chat_segment
+    from spatialwm_state.understanding.model import chat_segment
 
     prefix_tokens: list[int] = []
     for i, ntok in enumerate(model.image_tokens(grid), start=1):
@@ -262,12 +262,12 @@ def _build_labeled_multi_prompt(model, grid, q_text: str) -> list[int]:
 def eval_mcq_logp_fusion(model, bench: str, rows: list[dict], *, rank: int, world: int) -> dict[str, list[dict]] | None:
     """High-accuracy MCQ evaluation (separate multi-image panels >=448px + 2D/3D log-prob fusion)."""
     from cogt_v6_arch import cogt_memory_scope
-    from spatialworld_r1_state.understanding.model import chat_segment
-    from spatialworld_r1_state.understanding.train import dense_frame
+    from spatialwm_state.understanding.model import chat_segment
+    from spatialwm_state.understanding.train import dense_frame
 
     device = model.device
     model._cogt_task = "qa"
-    cogt_maps = model._spatialworld_r1_cogt_maps
+    cogt_maps = model._spatialwm_cogt_maps
     opt_groups = _build_option_token_groups(model.tokenizer)
     mine = rows[rank::world]
     t0 = time.monotonic()
@@ -318,7 +318,7 @@ def eval_mcq_logp_fusion(model, bench: str, rows: list[dict], *, rank: int, worl
         if rank == 0 and ((idx + 1) % 20 == 0 or (idx + 1) == len(mine)):
             print(f"[{bench}] r0 {idx+1}/{len(mine)} dt={time.monotonic()-t0:.1f}s", flush=True)
 
-    shard_dir = Path(os.environ.get("SPATIALWORLD_R1_SHARD_DIR", "/tmp/spatialworld_r1_vqa_shards"))
+    shard_dir = Path(os.environ.get("SPATIALWM_SHARD_DIR", "/tmp/spatialwm_vqa_shards"))
     g_dir = _gather_shards(local_dir, shard_dir, f"{bench}_direct", rank, world)
     g_cogt = _gather_shards(local_cogt, shard_dir, f"{bench}_cogt", rank, world)
     if rank == 0 and g_dir is not None and g_cogt is not None:
@@ -331,12 +331,12 @@ def eval_non_vsi(
     model, bench: str, rows: list[dict], *, arm_name: str, is_3d: bool, use_3d_hint: bool, rank: int, world: int
 ) -> list[dict] | None:
     from cogt_v6_arch import cogt_memory_scope, format_cogt_3d_hint
-    from spatialworld_r1_state.understanding.model import chat_segment
-    from spatialworld_r1_state.understanding.train import dense_frame
+    from spatialwm_state.understanding.model import chat_segment
+    from spatialwm_state.understanding.train import dense_frame
 
     device = model.device
     model._cogt_task = "qa"
-    cogt_maps = model._spatialworld_r1_cogt_maps if is_3d else None
+    cogt_maps = model._spatialwm_cogt_maps if is_3d else None
     max_tok = 32
     t0 = time.monotonic()
 
@@ -381,7 +381,7 @@ def eval_non_vsi(
         if rank == 0 and ((idx + 1) % 40 == 0 or (idx + 1) == len(mine)):
             print(f"[{bench} {arm_name}] r0 {idx+1}/{len(mine)} dt={time.monotonic()-t0:.1f}s", flush=True)
 
-    return _gather_shards(local, Path(os.environ.get("SPATIALWORLD_R1_SHARD_DIR", "/tmp/spatialworld_r1_vqa_shards")), f"{bench}_{arm_name}", rank, world)
+    return _gather_shards(local, Path(os.environ.get("SPATIALWM_SHARD_DIR", "/tmp/spatialwm_vqa_shards")), f"{bench}_{arm_name}", rank, world)
 
 
 @torch.inference_mode()
@@ -389,12 +389,12 @@ def eval_vsi(
     model, rows: list[dict], data_root: Path, *, arm_name: str, is_3d: bool, vsi_frames: int, use_3d_hint: bool, rank: int, world: int
 ) -> list[dict] | None:
     from cogt_v6_arch import cogt_memory_scope, format_cogt_3d_hint
-    from spatialworld_r1_state.understanding.model import chat_segment
-    from spatialworld_r1_state.understanding.train import dense_frame
+    from spatialwm_state.understanding.model import chat_segment
+    from spatialwm_state.understanding.train import dense_frame
 
     device = model.device
     model._cogt_task = "qa"
-    cogt_maps = model._spatialworld_r1_cogt_maps if is_3d else None
+    cogt_maps = model._spatialwm_cogt_maps if is_3d else None
     vsi_nat_root = data_root / "vsi_official_data/native32_frames_384"
     by_vid = defaultdict(list)
     for r in rows:
@@ -438,7 +438,7 @@ def eval_vsi(
         if rank == 0 and ((v_idx + 1) % 3 == 0 or (v_idx + 1) == len(my_vids)):
             print(f"[vsi_official {arm_name}] r0 vid {v_idx+1}/{len(my_vids)} ({len(local)} qs) dt={time.monotonic()-t0:.1f}s", flush=True)
 
-    return _gather_shards(local, Path(os.environ.get("SPATIALWORLD_R1_SHARD_DIR", "/tmp/spatialworld_r1_vqa_shards")), f"vsi_{arm_name}", rank, world)
+    return _gather_shards(local, Path(os.environ.get("SPATIALWM_SHARD_DIR", "/tmp/spatialwm_vqa_shards")), f"vsi_{arm_name}", rank, world)
 
 
 def load_benchmark_rows(bench: str, data_root: Path) -> list[dict]:
@@ -515,7 +515,7 @@ def main() -> None:
         )
         cogt_maps = CoGTMaps(cache_dir)
     model = load_understanding_cogt(device=device, paths=paths, strict_tf_version=True)
-    model._spatialworld_r1_cogt_maps = cogt_maps
+    model._spatialwm_cogt_maps = cogt_maps
     results = {"understanding_pt": str(paths.understanding_pt), "vsi_frames": args.vsi_frames, "arms": {}}
     logp_benches = [b for b in ("blink1901", "cvbench_full") if b in bench_list]
     for lb in logp_benches:
