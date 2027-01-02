@@ -2,10 +2,10 @@
 """Discrete Observation Queries Evaluation & Visualization on Merged SpatialWM.
 
 Evaluates merged `H3-33B` + `imago_understanding_final_merged.pt`
-+ `world/{predictor,bridges,pc_bridge}.pt` across:
-  - RealEstate10K (`re10k`, 24 scenes x 3 discrete frames = 72 queries, 24 steps)
-  - Puffin-Traj (`puffin_traj`, 24 scenes x 3 discrete frames = 72 queries, 24 steps)
-  - WorldModelBench (`worldmodelbench`, 16 cases x 4 discrete frames = 64 queries, 6 steps)
++ `world/{predictor,bridges,pc_bridge}.pt` with four denoising steps per query by default.
+  - RealEstate10K (`re10k`, 24 scenes x 3 discrete frames = 72 queries)
+  - Puffin-Traj (`puffin_traj`, 24 scenes x 3 discrete frames = 72 queries)
+  - WorldModelBench (`worldmodelbench`, 16 cases x 4 discrete frames = 64 queries)
 Generates high-res comparison contact sheets (`Anchor + GT Reference vs SpatialWM Discrete Query`).
 """
 

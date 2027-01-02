@@ -1,6 +1,6 @@
 """Geometry inference routines for SpatialWM:
 1. Stage-I 1-NFE E2E high-resolution (640x864) Metric Depth, Surface Normals (DSINE), and 3D Point Maps (`dense_e2e_640`).
-2. Stage-C 20-step Flow-Matching Multi-Frame (T=8) Geometry & Perspective Field (`dense_flow20_video`).
+2. Stage-C multi-frame geometry and perspective fields (`dense_flow20_video`, T=8, 10 Euler steps by default).
 """
 
 from __future__ import annotations

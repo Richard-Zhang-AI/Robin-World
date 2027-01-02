@@ -63,5 +63,457 @@
       "transformers_version": "4.57.5",
       "rule": "Run CoGT / vFoV / spatial QA via load_merged_understanding() under transformers==4.57.5."
     }
+  },
+  "benchmarks": {
+    "source": "SpatialWM technical report. Values are transcribed at the precision of the cited tables. They are reference scores, independent of checkpoint verification and local evaluation runs.",
+    "camera_3x2k": {
+      "source": "Tables 1 and S2",
+      "images_per_dataset": 2000,
+      "MegaDepth": {
+        "direct": {
+          "roll_median_deg": 0.27,
+          "roll_auc1_pct": 87.9,
+          "roll_auc5_pct": 94.55,
+          "roll_auc10_pct": 96.95,
+          "pitch_median_deg": 0.94,
+          "pitch_auc1_pct": 52.1,
+          "pitch_auc5_pct": 71.4,
+          "pitch_auc10_pct": 81.2,
+          "vfov_median_deg": 1.65,
+          "vfov_auc1_pct": 34.2,
+          "vfov_auc5_pct": 59.8,
+          "vfov_auc10_pct": 74.45
+        },
+        "cogt": {
+          "roll_median_deg": 0.24,
+          "roll_auc1_pct": 89.2,
+          "roll_auc5_pct": 95.55,
+          "roll_auc10_pct": 97.5,
+          "pitch_median_deg": 0.81,
+          "pitch_auc1_pct": 56.85,
+          "pitch_auc5_pct": 74.8,
+          "pitch_auc10_pct": 84.45,
+          "vfov_median_deg": 1.57,
+          "vfov_auc1_pct": 35.9,
+          "vfov_auc5_pct": 61.1,
+          "vfov_auc10_pct": 75.28
+        }
+      },
+      "TartanAir": {
+        "direct": {
+          "roll_median_deg": 0.21,
+          "roll_auc1_pct": 87.05,
+          "roll_auc5_pct": 94.42,
+          "roll_auc10_pct": 96.91,
+          "pitch_median_deg": 0.48,
+          "pitch_auc1_pct": 74.7,
+          "pitch_auc5_pct": 88.95,
+          "pitch_auc10_pct": 94.13,
+          "vfov_median_deg": 0.0,
+          "vfov_auc1_pct": 93.75,
+          "vfov_auc5_pct": 95.87,
+          "vfov_auc10_pct": 97.25
+        },
+        "cogt": {
+          "roll_median_deg": 0.2,
+          "roll_auc1_pct": 88.4,
+          "roll_auc5_pct": 95.16,
+          "roll_auc10_pct": 97.42,
+          "pitch_median_deg": 0.38,
+          "pitch_auc1_pct": 78.85,
+          "pitch_auc5_pct": 91.28,
+          "pitch_auc10_pct": 95.41,
+          "vfov_median_deg": 0.0,
+          "vfov_auc1_pct": 94.45,
+          "vfov_auc5_pct": 97.53,
+          "vfov_auc10_pct": 98.54
+        }
+      },
+      "LaMAR": {
+        "direct": {
+          "roll_median_deg": 0.28,
+          "roll_auc1_pct": 87.0,
+          "roll_auc5_pct": 93.62,
+          "roll_auc10_pct": 96.09,
+          "pitch_median_deg": 0.59,
+          "pitch_auc1_pct": 70.2,
+          "pitch_auc5_pct": 85.84,
+          "pitch_auc10_pct": 91.53,
+          "vfov_median_deg": 1.53,
+          "vfov_auc1_pct": 36.25,
+          "vfov_auc5_pct": 63.78,
+          "vfov_auc10_pct": 77.87
+        },
+        "cogt": {
+          "roll_median_deg": 0.25,
+          "roll_auc1_pct": 91.1,
+          "roll_auc5_pct": 95.53,
+          "roll_auc10_pct": 97.31,
+          "pitch_median_deg": 0.47,
+          "pitch_auc1_pct": 75.95,
+          "pitch_auc5_pct": 89.11,
+          "pitch_auc10_pct": 93.48,
+          "vfov_median_deg": 0.42,
+          "vfov_auc1_pct": 78.45,
+          "vfov_auc5_pct": 87.3,
+          "vfov_auc10_pct": 91.38
+        }
+      }
+    },
+    "spatial_qa": {
+      "source": "Tables 2 and 4. VSI-Bench combines multiple-choice accuracy and mean relative accuracy for numerical answers.",
+      "cvbench": {
+        "direct_score_pct": 86.7,
+        "cogt_score_pct": 87.4
+      },
+      "vsi": {
+        "direct_score_pct": 73.85,
+        "cogt_score_pct": 76.5
+      },
+      "mmsi": {
+        "direct_score_pct": 35.4,
+        "cogt_score_pct": 37.2
+      },
+      "blink1901": {
+        "source": "Table 4 and Appendix B",
+        "split": "val",
+        "questions": 1901,
+        "tasks": 14,
+        "primary_metric": "macro_pct",
+        "direct_macro_pct": 70.46,
+        "cogt_macro_pct": 72.96,
+        "direct_correct": 1333,
+        "cogt_correct": 1382,
+        "direct_micro_pct": 70.12,
+        "cogt_micro_pct": 72.7,
+        "by_task": {
+          "Art_Style": {
+            "questions": 117,
+            "direct_pct": 85.47,
+            "cogt_pct": 86.32
+          },
+          "Counting": {
+            "questions": 120,
+            "direct_pct": 89.17,
+            "cogt_pct": 89.17
+          },
+          "Forensic_Detection": {
+            "questions": 132,
+            "direct_pct": 54.55,
+            "cogt_pct": 64.39
+          },
+          "Functional_Correspondence": {
+            "questions": 130,
+            "direct_pct": 39.23,
+            "cogt_pct": 46.92
+          },
+          "IQ_Test": {
+            "questions": 150,
+            "direct_pct": 44.0,
+            "cogt_pct": 44.0
+          },
+          "Jigsaw": {
+            "questions": 150,
+            "direct_pct": 82.67,
+            "cogt_pct": 84.67
+          },
+          "Multi-view_Reasoning": {
+            "questions": 133,
+            "direct_pct": 57.14,
+            "cogt_pct": 53.38
+          },
+          "Object_Localization": {
+            "questions": 122,
+            "direct_pct": 71.31,
+            "cogt_pct": 74.59
+          },
+          "Relative_Depth": {
+            "questions": 124,
+            "direct_pct": 95.16,
+            "cogt_pct": 93.55
+          },
+          "Relative_Reflectance": {
+            "questions": 134,
+            "direct_pct": 67.16,
+            "cogt_pct": 70.9
+          },
+          "Semantic_Correspondence": {
+            "questions": 139,
+            "direct_pct": 43.88,
+            "cogt_pct": 50.36
+          },
+          "Spatial_Relation": {
+            "questions": 143,
+            "direct_pct": 95.8,
+            "cogt_pct": 95.8
+          },
+          "Visual_Correspondence": {
+            "questions": 172,
+            "direct_pct": 72.67,
+            "cogt_pct": 78.49
+          },
+          "Visual_Similarity": {
+            "questions": 135,
+            "direct_pct": 88.15,
+            "cogt_pct": 88.89
+          }
+        }
+      }
+    },
+    "nyuv2_654_ms4": {
+      "source": "Table 3. Four-pass multi-scale inference.",
+      "AbsRel": 0.0278,
+      "delta1": 0.987,
+      "Rel_P": 0.0337,
+      "delta1_P": 0.984,
+      "Mean_deg": 12.3,
+      "a11_25_pct": 68.0,
+      "a30_pct": 89.3
+    },
+    "wbench_158": {
+      "source": "Table 5. Navigation.",
+      "Navi": 88.4,
+      "Geom": 96.0,
+      "Bg": 93.5,
+      "Subj": 91.8,
+      "Aesth": 63.4,
+      "Imag": 66.9,
+      "Flick": 93.1,
+      "Dyn": 98.1,
+      "Smooth": 97.2,
+      "HPSv3": 68.7,
+      "Qual": 81.2,
+      "Plaus": 62.8
+    },
+    "worldmodelbench_350": {
+      "source": "Table 6. Automated evaluation.",
+      "instruction": 1.65,
+      "framewise": 0.93,
+      "temporal": 0.94,
+      "newton": 1.0,
+      "deformation": 0.96,
+      "fluid": 1.0,
+      "penetration": 0.97,
+      "gravity": 1.0,
+      "total": 8.45
+    },
+    "spatial_qa_ablation": {
+      "source": "Table 7",
+      "vlm_only": {
+        "cvbench_pct": 85.1,
+        "vsi_pct": 68.4,
+        "mmsi_pct": 32.4
+      },
+      "dinov3_direct": {
+        "cvbench_pct": 86.7,
+        "vsi_pct": 73.85,
+        "mmsi_pct": 35.4
+      },
+      "maps_only": {
+        "cvbench_pct": 86.9,
+        "vsi_pct": 75.45,
+        "mmsi_pct": 36.3
+      },
+      "maps_as_images": {
+        "cvbench_pct": 85.8,
+        "vsi_pct": 71.85,
+        "mmsi_pct": 33.8
+      },
+      "full_cogt": {
+        "cvbench_pct": 87.4,
+        "vsi_pct": 76.5,
+        "mmsi_pct": 37.2
+      }
+    },
+    "megadepth_ablation": {
+      "source": "Table 8",
+      "direct": {
+        "roll_deg": 0.27,
+        "pitch_deg": 0.94,
+        "vfov_deg": 1.65,
+        "mean_auc1_pct": 58.07
+      },
+      "field_only": {
+        "roll_deg": 0.41,
+        "pitch_deg": 1.32,
+        "vfov_deg": 3.18,
+        "mean_auc1_pct": 49.2
+      },
+      "naive_fusion": {
+        "roll_deg": 0.28,
+        "pitch_deg": 0.96,
+        "vfov_deg": 1.92,
+        "mean_auc1_pct": 56.15
+      },
+      "cogt_gated_fit": {
+        "roll_deg": 0.24,
+        "pitch_deg": 0.81,
+        "vfov_deg": 1.57,
+        "mean_auc1_pct": 60.65
+      }
+    },
+    "joint_training": {
+      "source": "Table 9. Null denotes a non-applicable metric.",
+      "specialist": {
+        "vfov_deg": 1.88,
+        "pitch_deg": 0.99,
+        "Rel_P": 0.0356,
+        "Mean_deg": 12.9,
+        "vsi_pct": 72.45,
+        "worldmodelbench_total": 8.44
+      },
+      "unified_direct": {
+        "vfov_deg": 1.65,
+        "pitch_deg": 0.94,
+        "Rel_P": 0.0337,
+        "Mean_deg": 12.3,
+        "vsi_pct": 73.85,
+        "worldmodelbench_total": 8.45
+      },
+      "unified_cogt": {
+        "vfov_deg": 1.57,
+        "pitch_deg": 0.81,
+        "Rel_P": null,
+        "Mean_deg": null,
+        "vsi_pct": 76.5,
+        "worldmodelbench_total": null
+      }
+    },
+    "channel_ablation": {
+      "source": "Table S3. BLINK is measured before score fusion.",
+      "all_maps_and_gate": {
+        "cvbench_pct": 87.4,
+        "vsi_pct": 76.5,
+        "mmsi_pct": 37.2,
+        "blink_pre_fusion_pct": 72.76
+      },
+      "no_field": {
+        "cvbench_pct": 87.1,
+        "vsi_pct": 75.6,
+        "mmsi_pct": 35.6,
+        "blink_pre_fusion_pct": 72.09
+      },
+      "no_depth": {
+        "cvbench_pct": 86.6,
+        "vsi_pct": 74.3,
+        "mmsi_pct": 36.3,
+        "blink_pre_fusion_pct": 71.59
+      },
+      "no_normals": {
+        "cvbench_pct": 87.0,
+        "vsi_pct": 75.25,
+        "mmsi_pct": 36.6,
+        "blink_pre_fusion_pct": 72.26
+      },
+      "no_sgf_gate": {
+        "cvbench_pct": 86.5,
+        "vsi_pct": 74.5,
+        "mmsi_pct": 35.1,
+        "blink_pre_fusion_pct": 71.26
+      }
+    },
+    "discrete_viewpoints": {
+      "source": "Tables 10 and S4",
+      "clips_per_split": 128,
+      "queries_per_clip": [
+        1,
+        4
+      ],
+      "trajectory": {
+        "without_state": {
+          "psnr_db": 16.522,
+          "ssim": 0.486,
+          "inv_depth_l1": 0.1542,
+          "roll_deg": 3.842,
+          "pitch_deg": 2.914,
+          "vfov_deg": 9.483,
+          "gravity_median_deg": 5.684
+        },
+        "with_state": {
+          "psnr_db": 20.017,
+          "ssim": 0.59,
+          "inv_depth_l1": 0.0816,
+          "roll_deg": 1.645,
+          "pitch_deg": 1.118,
+          "vfov_deg": 4.267,
+          "gravity_median_deg": 2.262
+        }
+      },
+      "cross_view": {
+        "without_state": {
+          "psnr_db": 10.501,
+          "ssim": 0.318,
+          "inv_depth_l1": 0.2684,
+          "roll_deg": 14.86,
+          "pitch_deg": 13.24,
+          "vfov_deg": 28.74,
+          "gravity_median_deg": 26.35
+        },
+        "with_state": {
+          "psnr_db": 18.245,
+          "ssim": 0.542,
+          "inv_depth_l1": 0.1249,
+          "roll_deg": 5.52,
+          "pitch_deg": 5.12,
+          "vfov_deg": 15.12,
+          "gravity_median_deg": 10.41
+        }
+      }
+    },
+    "query_controls": {
+      "source": "Tables 11 and S5",
+      "clips_per_setting": 128,
+      "fixed_time": {
+        "constant_time": {
+          "masked_ssim": 0.818,
+          "camera_error_deg": 2.46
+        },
+        "locked_time": {
+          "masked_ssim": 0.864,
+          "camera_error_deg": 2.08
+        },
+        "input_point_cloud": {
+          "masked_ssim": 0.908,
+          "camera_error_deg": 1.74
+        },
+        "multilayer_point_cloud": {
+          "masked_ssim": 0.934,
+          "camera_error_deg": 1.52
+        }
+      },
+      "sparse_jump": {
+        "autoregressive": {
+          "psnr_db": 18.14,
+          "ssim": 0.542,
+          "camera_error_deg": 2.36,
+          "roll_deg": 2.74,
+          "pitch_deg": 1.98
+        },
+        "independent_seed_id": {
+          "psnr_db": 20.02,
+          "ssim": 0.59,
+          "camera_error_deg": 1.38,
+          "roll_deg": 1.65,
+          "pitch_deg": 1.12
+        }
+      },
+      "feedback": {
+        "gain": 0.85,
+        "internal": {
+          "open_mean_deg": 9.74,
+          "closed_mean_deg": 5.66,
+          "open_median_deg": 3.0,
+          "closed_median_deg": 2.2,
+          "mean_change_pct": -41.9
+        },
+        "geocalib": {
+          "open_mean_deg": 9.92,
+          "closed_mean_deg": 5.84,
+          "open_median_deg": 3.18,
+          "closed_median_deg": 2.15,
+          "mean_change_pct": -41.1
+        }
+      }
+    }
   }
 }

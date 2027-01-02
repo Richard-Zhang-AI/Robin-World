@@ -46,6 +46,45 @@
 
 ---
 
+## Spatial reasoning results
+
+Tables 2 and 4 of the SpatialWM technical report give the following scores. See the [release manifest](configs/release_manifest.json) for the paper's benchmark results. The evaluation scripts compute scores from each run's predictions.
+
+| Benchmark | Direct (%) | CoGT (%) | Gain (points) |
+|---|---:|---:|---:|
+| CV-Bench | 86.7 | **87.4** | +0.7 |
+| VSI-Bench | 73.85 | **76.50** | +2.65 |
+| MMSI-Bench | 35.4 | **37.2** | +1.8 |
+| BLINK (validation) | 70.46 | **72.96** | +2.50 |
+
+VSI-Bench combines multiple-choice accuracy and mean relative accuracy for numerical answers. BLINK averages the 14 task accuracies with equal weight over the full validation set of 1,901 questions. Differences are in percentage points on the reported scales.
+
+<details>
+<summary>BLINK results by task (Table 4)</summary>
+
+| Task | Questions | Direct (%) | CoGT (%) |
+|---|---:|---:|---:|
+| Visual Similarity | 135 | 88.15 | 88.89 |
+| Counting | 120 | 89.17 | 89.17 |
+| Relative Depth | 124 | 95.16 | 93.55 |
+| Jigsaw | 150 | 82.67 | 84.67 |
+| Art Style | 117 | 85.47 | 86.32 |
+| Functional Correspondence | 130 | 39.23 | 46.92 |
+| Semantic Correspondence | 139 | 43.88 | 50.36 |
+| Spatial Relation | 143 | 95.80 | 95.80 |
+| Object Localization | 122 | 71.31 | 74.59 |
+| Visual Correspondence | 172 | 72.67 | 78.49 |
+| Multi-view Reasoning | 133 | 57.14 | 53.38 |
+| Relative Reflectance | 134 | 67.16 | 70.90 |
+| Forensic Detection | 132 | 54.55 | 64.39 |
+| IQ Test | 150 | 44.00 | 44.00 |
+
+</details>
+
+The archived `direct_v3*` training utilities in [the CoGT source directory](spatialwm/_vendor/cogt) retain historical subset scores for intermediate checkpoints. The current CV-Bench [option parser](scripts/eval_vqa.py) recognizes A–E only. Questions with six choices require support for option F before a full evaluation can be compared with Table 2.
+
+---
+
 ## Architecture & Model Weights
 
 <div align="center">
@@ -103,9 +142,11 @@ $SPATIALWM_DATA_ROOT/
 │   ├── vsi_official_data/{manifest.jsonl,READY.json,official_evaluator/,native32_frames_384/}
 │   ├── easi_all_images/mmsi_bench/manifest.jsonl
 │   └── blink/                 # prepared by scripts/blink_val.py
-├── nyuv2/
+├── nyuv2/{data_moge,data_dsine}/
 ├── stagec/{clip_store,confirmation-inputs,rebench}/
-├── world_stores/{re10k,puffin_traj}/
+├── world_stores/{re10k,puffin_traj,worldmodelbench}/
+├── WorldModelBench/{worldmodelbench.json,judge/vila-ewm-qwen2-1.5b/}
+├── bullet_time_pilot/         # optional pilot cases for eval_bullet_time.py
 └── WBench/
 ```
 
@@ -141,16 +182,27 @@ python scripts/infer_image_geometry.py \
 python scripts/verify_gates_1_to_3.py
 ```
 
-### Generation & 3D Geometry Benchmarks
+### Generation and geometry evaluation
+
+For each command that uses `$RANK`, launch one worker per shard with indices starting at zero. For bullet time, `$W` indexes the eight two-GPU worker groups. Run each aggregation once after all shards finish.
+
+- **WorldModelBench** uses 350 prompts. The script interpolates the initial frame and four generated views to 16 frames for the judge.
+- **Camera controls** use 128 held-out clips per setting in the paper. Supply a store with at least 128 validation clips to avoid the script's fallback to the full store. The example uses three fixed frame indices. The paper samples one to four views per trajectory.
+- **Bullet time** uses pilot clips here. The script measures endpoint and reprojection errors after postprocessing, including endpoint alignment for the final video. The paper measures masked SSIM against reprojected anchors on held-out clips.
+- **NYUv2** uses the model's own camera estimates for the uncalibrated point maps in Table 3. Set `NYU_VFOV_JSON` to a JSON file with a predicted `cogt_sym_blend[2]` in degrees for every image index from 0 to 653. A missing file or entry triggers a fallback to annotated focal lengths, which changes the point-map protocol.
+- **Video geometry** uses 10 Euler steps in the paper and by default in `predict_geometry_flow20`. The separate Gate 5 verification script uses a 20-step reference run.
 
 ```bash
-# 1. World Simulation: WBench-158, WorldModelBench-350, Discrete Queries, Bullet-Time, Controls
+# WBench navigation (158 cases) and WorldModelBench (350 prompts)
 torchrun --standalone --nproc_per_node=2 scripts/eval_wbench.py \
   --wbench-root $SPATIALWM_DATA_ROOT/WBench --cases-file configs/wbench_nav_cases.txt --sp-size 2 --rank 0 --world 1
-python scripts/eval_worldmodelbench.py --data-root $SPATIALWM_DATA_ROOT --steps 6 --rank $RANK --world 16
+python scripts/eval_worldmodelbench.py --data-root $SPATIALWM_DATA_ROOT --steps 4 --rank $RANK --world 16
+python scripts/eval_worldmodelbench.py --data-root $SPATIALWM_DATA_ROOT --steps 4 --world 16 --aggregate
+
+# Discrete queries, bullet-time pilot clips and trajectory controls
 python scripts/eval_discrete_queries.py --data-root $SPATIALWM_DATA_ROOT --rank $RANK --world 8
 torchrun --standalone --nproc_per_node=2 scripts/eval_bullet_time.py --data-root $SPATIALWM_DATA_ROOT --worker-rank $W --worker-world 8 --sp-size 2
-python scripts/eval_world_controls.py --data-root $SPATIALWM_DATA_ROOT --store-name puffin_traj --max-clips 100 --rank $RANK --world 8
+python scripts/eval_world_controls.py --data-root $SPATIALWM_DATA_ROOT --store-name puffin_traj --max-clips 128 --rank $RANK --world 8
 
 # Closed-loop camera feedback: generate, read back the camera, correct, and regenerate
 python scripts/eval_world_controls.py --data-root $SPATIALWM_DATA_ROOT --store-name puffin_traj \
@@ -159,8 +211,9 @@ python scripts/eval_world_controls.py --data-root $SPATIALWM_DATA_ROOT --store-n
 python scripts/eval_world_controls.py --data-root $SPATIALWM_DATA_ROOT --store-name puffin_traj \
   --rank 0 --world 1 --closed-loop --aggregate
 
-# 2. 3D Geometry: NYUv2-654 (FP64 ROE + DSINE) & Stage-C 5-dataset + ARKitScenes T=8
-python scripts/eval_nyu654_gate4.py --data-root $SPATIALWM_DATA_ROOT/nyuv2 --rank $RANK --world 16
+# NYUv2 (654 test images), followed by the separate 20-step Gate 5 check
+python scripts/eval_nyu654_gate4.py --data-root $SPATIALWM_DATA_ROOT/nyuv2 \
+  --vfov-json "${NYU_VFOV_JSON:?Set the path to the 654 predicted camera estimates}" --rank $RANK --world 16
 python scripts/eval_nyu654_gate4.py --aggregate --world 16
 python scripts/eval_stagec_gate5.py --data-root $SPATIALWM_DATA_ROOT/stagec --rank $RANK --world 16
 python scripts/eval_stagec_gate5.py --aggregate --world 16
@@ -182,7 +235,7 @@ cp SHA256SUMS.txt "$SPATIALWM_RELEASE_ROOT/SHA256SUMS.txt"
 python -c "from spatialwm.config import EXPECTED_SHA256, resolve_release_paths, sha256_file; p=resolve_release_paths().understanding_pt; assert sha256_file(p)==EXPECTED_SHA256['understanding']"
 ```
 
-CoGT uses perspective fields, inverse depth, and normals generated by the shared H3 DiT in four denoising steps. Precompute these maps in the generation environment (`transformers==5.12.1`):
+The released CoGT sampler uses a four-step joint pass for the perspective field and normals and a separate one-step depth prediction. Precompute these maps in the generation environment (`transformers==5.12.1`):
 
 ```bash
 export SPATIALWM_COGT_MAPS="$SPATIALWM_RELEASE_ROOT/reports/cogt_maps"
@@ -193,18 +246,22 @@ python scripts/prepare_cogt_maps.py --task vqa --data-root $SPATIALWM_DATA_ROOT/
   --benches vsi_official --vsi-frames 32
 ```
 
-Then run the understanding evaluations in the understanding environment with the same `SPATIALWM_COGT_MAPS`:
+Run the evaluations in the understanding environment with the same `SPATIALWM_COGT_MAPS`.
+
+The camera script reports a square-crop Direct prediction (`sq_orig`). Its CoGT estimate combines square and aspect-ratio-matched crops with flip-averaged Direct predictions before field refinement.
+
+The spatial reasoning script combines option log probabilities on CV-Bench and BLINK. It decodes answers directly from each pass on VSI-Bench and MMSI-Bench. The example adds a geometric prompt to multi-image MMSI-Bench questions in the CoGT pass.
 
 ```bash
-# 3. Camera Perception: MegaDepth-2k, TartanAir-2k, LaMAR-2k
+# Camera perception on MegaDepth, TartanAir and LaMAR (2,000 images each)
 torchrun --nproc_per_node=8 scripts/eval_camera.py --data-root $SPATIALWM_DATA_ROOT/geocalib
 
-# 4. Spatial Reasoning: CV-Bench, VSI-Bench (32f), MMSI-Bench, BLINK
+# CV-Bench, MMSI-Bench and VSI-Bench (32 frames)
 SPATIALWM_SHARD_DIR="$(mktemp -d)" torchrun --nproc_per_node=8 scripts/eval_vqa.py --data-root $SPATIALWM_DATA_ROOT/spatial_vqa --benches cvbench_full,mmsi_full --use-3d-hint --out reports/cv_mmsi.json
 SPATIALWM_SHARD_DIR="$(mktemp -d)" torchrun --nproc_per_node=8 scripts/eval_vqa.py --data-root $SPATIALWM_DATA_ROOT/spatial_vqa --benches vsi_official --vsi-frames 32 --out reports/vsi.json
 ```
 
-Alternatively, pass `--generation-python /path/to/generation-env/bin/python` to either understanding evaluator to generate missing maps automatically before loading the understanding model. Use `--direct-only` for camera evaluation or `--arms direct` for spatial reasoning to run only the direct predictions. `--limit N` restricts either evaluation to a small smoke test; use the same limit when precomputing maps.
+Alternatively, pass `--generation-python /path/to/generation-env/bin/python` to either understanding evaluator to generate missing maps automatically before loading the understanding model. Use `--direct-only` for camera evaluation or `--arms direct` for spatial reasoning to run only the direct predictions. For a smoke test, pass `--limit N` to both map preparation and evaluation. Omit BLINK from smoke tests because its scorer requires all 1,901 questions.
 
 #### BLINK full validation set
 
@@ -223,7 +280,7 @@ SPATIALWM_SHARD_DIR="$(mktemp -d)" torchrun --standalone --nproc_per_node=8 scri
   --data-root "$SPATIALWM_DATA_ROOT/spatial_vqa" --benches blink1901 --out reports/blink1901.json
 ```
 
-The evaluator preserves the order of the input panels and combines Direct and geometry-conditioned option log probabilities for CoGT. It reports `micro_pct`, `macro_pct`, and per-task scores.
+The evaluator preserves the order of the input panels and combines Direct and geometry-conditioned option log probabilities for CoGT. Use `macro_pct` for the Table 4 mean and `by_cat` for the task scores. The separate `micro_pct` gives each question equal weight.
 
 ---
 
