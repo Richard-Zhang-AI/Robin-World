@@ -32,7 +32,7 @@
 
 ## Overview
 
-> **First Unified Generation-and-Understanding Spatial Foundation Model on 33B H3** — SpatialWM is the first unified model built on the 33B H3 architecture to bridge both visual generation and spatial understanding, extending H3 beyond pure video synthesis into bidirectional **world simulation**, **dense 3D geometry**, **camera perception**, and **Chain of Geometric Thought (CoGT)** spatial reasoning.
+SpatialWM uses generated geometry to reason about a scene and a predicted camera pose to check and correct generated views.
 
 **SpatialWM** couples a 33B causal **H3** video diffusion transformer with a unified **Qwen3-VL** understanding backbone through shared geometric predictions, connecting all four spatial capabilities within a single model.
 
@@ -42,7 +42,7 @@
 
 - **Unified Generation & Geometry**: Built on a shared 33B **H3** DiT backbone with separate RGB and dense-geometry output heads, jointly predicting **perspective fields** ($F$), **inverse depth** ($\rho$), and **surface normals** ($N$) for uncalibrated 3D point-map lifting and multi-frame ($T{=}8$) video geometry.
 - **Decoupled Camera & Physical-Time World Simulation**: Conditions generation on a **V-JEPA 2.1** predictive feature state $Z$ with independent camera and physical-time queries, enabling 4-step causal 24 fps navigation rollouts, non-sequential discrete viewpoint jumps, closed-loop camera feedback, and zero-parameter **Bullet-Time** (`freeze-observed`) synthesis.
-- **Chain of Geometric Thought (CoGT)**: Feeds self-generated dense geometric maps back into the understanding branch via spatial-grounded fusion (`SGF`) as explicit 3D evidence, and applies residual-gated camera-field fitting for orientation refinement.
+- **Chain of Geometric Thought (CoGT)**. The understanding model combines DINOv3 and DA3 features through spatial-grounded fusion. A separate memory supplies generated geometric maps to four late language layers. Perspective-field fitting refines roll and pitch.
 
 ---
 
@@ -81,7 +81,7 @@ VSI-Bench combines multiple-choice accuracy and mean relative accuracy for numer
 
 </details>
 
-The archived `direct_v3*` training utilities in [the CoGT source directory](spatialwm/_vendor/cogt) retain historical subset scores for intermediate checkpoints. The current CV-Bench [option parser](scripts/eval_vqa.py) recognizes A–E only. Questions with six choices require support for option F before a full evaluation can be compared with Table 2.
+CV-Bench scoring considers all options in each question, including F on six-choice items. The [evaluation guide](docs/evaluation.md) describes the released implementation and distinguishes its outputs from historical paper results.
 
 ---
 
@@ -97,11 +97,11 @@ All pretrained weights and routed adapters are hosted publicly at **[Richard-ZZZ
 
 | Component | Path in Release | Size / Params | SHA256 (Prefix) | Role |
 |---|---|---|---|---|
-| **H3 33B Backbone & 24× VAE** | `backbone/H3-33B/` | 33B BF16 (~73 GB) | — | Frozen pure LoRA-free H3 DiT backbone + 24× temporal-spatial VAE & text encoder |
+| **H3 backbone and VAE** | `backbone/H3-33B/` | 33B DiT, ~72 GiB directory | — | Stage 2 and Memory adapters merged into the BF16 transformer. Includes the 24× VAE and text assets. |
 | **Silence Latent Cache** | `backbone/support/h3_silence_153_158_170.safetensors` | 101 KB | — | Pre-encoded stereo silence audio latent tensor (`silence_158f`) for DiT forward |
 | **Single-View 1-NFE Geometry Slot** | `geometry/dense_e2e_640.safetensors` | 333.31M (636 MB) | `c7279dc8...` | 50-block routed LoRA (`rank=64`), 1-NFE posterior mean E2E at `640×864` (depth, normals, 3D points) |
 | **Multi-Frame Flow Geometry Slot** | `geometry/dense_flow20_video.safetensors` | 333.31M (636 MB) | `6ec92aa8...` | 50-block routed LoRA (`rank=64`), Euler flow matching (`shift=3.0`, default `10` steps) for $T{=}8$ video & perspective fields |
-| **Discrete World Modules** | `world/{predictor,bridges,pc_bridge}.pt` | ~2.0 GB total | `d5fee836...` | V-JEPA 2.1 `TrajectoryPredictor`, `StateBridges`, `PointCloudConditionBridge`, and frozen V-JEPA 2.1 weights |
+| **Discrete World Modules** | `world/` | ~2.53 GiB | See `SHA256SUMS.txt` | V-JEPA 2.1 encoder, trajectory predictor, state and point-cloud bridges, and dense adapter |
 
 > **Routed Adapter Isolation**: Geometry adapters (`dense_e2e_640` and `dense_flow20_video`) remain strictly isolated inside `DenseStream` `geometry_route()` slots—they are **never merged** into the frozen 33B H3 DiT (`generation_route()` drift `max_abs_diff == 0.0`). Bullet-Time (`freeze-observed`) introduces **zero extra LoRA or head weights**.
 
@@ -109,19 +109,31 @@ All pretrained weights and routed adapters are hosted publicly at **[Richard-ZZZ
 
 | Component | Path in Release | Size / Params | SHA256 (Prefix) | Role |
 |---|---|---|---|---|
-| **Unified Understanding Model** | `understanding/imago_understanding_final_merged.pt.part00..03` | ~68 GB (4 parts) | `dc0613b7...` | Fused Qwen3-VL layers `50..63`, DINOv3, DA3 + routed `rank=64` experts (`0..49` & vision) |
-| **Understanding Loader** | `understanding/loader.py` | 4.9 KB | — | Self-contained loader for CoGT camera estimation & spatial QA |
+| **Unified Understanding Model** | `understanding/imago_understanding_final_merged.pt.part00..03` | 67.6 GiB (4 parts) | `dc0613b7...` | Fused Qwen3-VL layers `50..63`, DINOv3, DA3 + routed `rank=64` experts (`0..49` & vision) |
+| **Understanding Loader** | `understanding/loader.py` | Python | — | Imports the loader from the installed SpatialWM understanding package. |
 
 ---
+
+## Licenses
+
+The original SpatialWM code is available under [Apache 2.0](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for the bundled dependencies. SpatialWM is powered by MiniMax H3. The [MiniMax H3 Community License Agreement](licenses/MiniMax-H3-LICENSE.txt) applies to H3 and its derivatives and restricts use and redistribution by territory. Review the [NOTICE](NOTICE) and the [checkpoint modifications](https://huggingface.co/Richard-ZZZZZ/SpatialWM/blob/main/MODIFICATIONS.md) before using the weights.
 
 ## Installation & Weight Setup
 
 ### 1. Install the Package
 
+Use two separate Python environments. The commands below use Python 3.12. The generation environment pins Diffusers 0.44.0 and the understanding environment pins 0.36.0. Install a compatible CUDA build of PyTorch and torchvision in each environment. Run generation commands with the generation environment active and camera or VQA scoring with the understanding environment active.
+
 ```bash
 git clone https://github.com/Richard-Zhang-AI/SpatialWM.git
 cd SpatialWM
-pip install -e ".[generation]"
+python3.12 -m venv .venv-generation
+python3.12 -m venv .venv-understanding
+export GEN_PY="$PWD/.venv-generation/bin/python"
+export UND_PY="$PWD/.venv-understanding/bin/python"
+"$GEN_PY" -m pip install -e ".[generation]"
+"$UND_PY" -m pip install -e ".[understanding]"
+source .venv-generation/bin/activate
 ```
 
 ### 2. Download Weights from Hugging Face
@@ -145,17 +157,14 @@ $SPATIALWM_DATA_ROOT/
 ├── nyuv2/{data_moge,data_dsine}/
 ├── stagec/{clip_store,confirmation-inputs,rebench}/
 ├── world_stores/{re10k,puffin_traj,worldmodelbench}/
-├── WorldModelBench/{worldmodelbench.json,judge/vila-ewm-qwen2-1.5b/}
+├── WorldModelBench/worldmodelbench.json  # optional discrete-query prompts
 ├── bullet_time_pilot/         # optional pilot cases for eval_bullet_time.py
 └── WBench/
 ```
 
-> **Note on `understanding/imago_understanding_final_merged.pt`**: Because Hugging Face enforces a 50 GB per-file limit, the 68 GiB understanding checkpoint is hosted as four split parts (`imago_understanding_final_merged.pt.part00`–`part03`). Any `spatialwm` entrypoint (or `scripts/verify_gates_1_to_3.py`) will automatically reassemble it on first load, or you may concatenate manually:
-> ```bash
-> cat weights/understanding/imago_understanding_final_merged.pt.part* > weights/understanding/imago_understanding_final_merged.pt
-> ```
+The first load verifies all four understanding parts and assembles the checkpoint atomically. Keep the parts and allow at least 212 GiB for the release and assembled file, plus space for the environments and outputs. Use the bundled checksums to verify the download.
 
-### 3. Dual `transformers` Environment Contract
+### 3. Environment versions
 
 | Branch / Mode | `transformers` | Entrypoints |
 |---|---|---|
@@ -178,26 +187,25 @@ python scripts/infer_image_geometry.py \
 ### Integrity & Isolation Verification (Gates 1–3)
 
 ```bash
-# Verifies SHA256 checksums, 0.0 generation-route drift, and exact Layer-50 prefix parity
+# Check file integrity, adapter isolation and Layer-50 repeatability.
 python scripts/verify_gates_1_to_3.py
 ```
+
+Gate 3 compares against an independent reference only when both `--ref-prefix` and `--ref-image` are supplied. An incomplete reference raises an error.
 
 ### Generation and geometry evaluation
 
 For each command that uses `$RANK`, launch one worker per shard with indices starting at zero. For bullet time, `$W` indexes the eight two-GPU worker groups. Run each aggregation once after all shards finish.
 
-- **WorldModelBench** uses 350 prompts. The script interpolates the initial frame and four generated views to 16 frames for the judge.
-- **Camera controls** use 128 held-out clips per setting in the paper. Supply a store with at least 128 validation clips to avoid the script's fallback to the full store. The example uses three fixed frame indices. The paper samples one to four views per trajectory.
-- **Bullet time** uses pilot clips here. The script measures endpoint and reprojection errors after postprocessing, including endpoint alignment for the final video. The paper measures masked SSIM against reprojected anchors on held-out clips.
-- **NYUv2** uses the model's own camera estimates for the uncalibrated point maps in Table 3. Set `NYU_VFOV_JSON` to a JSON file with a predicted `cogt_sym_blend[2]` in degrees for every image index from 0 to 653. A missing file or entry triggers a fallback to annotated focal lengths, which changes the point-map protocol.
+- **Camera controls** select validation clips only. The example queries three fixed frames. Reproducing Tables 10–11 requires the original held-out cases and query schedules, including the one-to-four-query sampling protocol.
+- **Bullet time** reports raw and postprocessed pilot results separately. The endpoint-aligned video is a preview only. These diagnostics do not measure the masked SSIM reported in Table 11.
+- **NYUv2** requires a valid predicted vertical field of view for each evaluated image. The commands below use the symmetric camera blend. Missing predictions stop evaluation. The optional `--use-gt-vfov` comparison has separate output paths and must also be specified at aggregation.
 - **Video geometry** uses 10 Euler steps in the paper and by default in `predict_geometry_flow20`. The separate Gate 5 verification script uses a 20-step reference run.
 
 ```bash
-# WBench navigation (158 cases) and WorldModelBench (350 prompts)
+# WBench navigation (158 cases)
 torchrun --standalone --nproc_per_node=2 scripts/eval_wbench.py \
   --wbench-root $SPATIALWM_DATA_ROOT/WBench --cases-file configs/wbench_nav_cases.txt --sp-size 2 --rank 0 --world 1
-python scripts/eval_worldmodelbench.py --data-root $SPATIALWM_DATA_ROOT --steps 4 --rank $RANK --world 16
-python scripts/eval_worldmodelbench.py --data-root $SPATIALWM_DATA_ROOT --steps 4 --world 16 --aggregate
 
 # Discrete queries, bullet-time pilot clips and trajectory controls
 python scripts/eval_discrete_queries.py --data-root $SPATIALWM_DATA_ROOT --rank $RANK --world 8
@@ -207,11 +215,16 @@ python scripts/eval_world_controls.py --data-root $SPATIALWM_DATA_ROOT --store-n
 # Closed-loop camera feedback: generate, read back the camera, correct, and regenerate
 python scripts/eval_world_controls.py --data-root $SPATIALWM_DATA_ROOT --store-name puffin_traj \
   --max-clips 128 --rank 0 --world 1 --closed-loop \
-  --understanding-python /path/to/understanding-env/bin/python
+  --understanding-python "$UND_PY"
 python scripts/eval_world_controls.py --data-root $SPATIALWM_DATA_ROOT --store-name puffin_traj \
   --rank 0 --world 1 --closed-loop --aggregate
 
-# NYUv2 (654 test images), followed by the separate 20-step Gate 5 check
+# NYUv2. Run these two commands once before starting the 654-image workers.
+export NYU_VFOV_JSON="$SPATIALWM_RELEASE_ROOT/reports/nyu654_vfov.json"
+"$GEN_PY" scripts/predict_nyu654_vfov.py --data-root "$SPATIALWM_DATA_ROOT/nyuv2" --prepare-only
+"$UND_PY" scripts/predict_nyu654_vfov.py --data-root "$SPATIALWM_DATA_ROOT/nyuv2" --out "$NYU_VFOV_JSON"
+
+# Launch each rank, then aggregate. Gate 5 is a separate 20-step check.
 python scripts/eval_nyu654_gate4.py --data-root $SPATIALWM_DATA_ROOT/nyuv2 \
   --vfov-json "${NYU_VFOV_JSON:?Set the path to the 654 predicted camera estimates}" --rank $RANK --world 16
 python scripts/eval_nyu654_gate4.py --aggregate --world 16
@@ -225,12 +238,13 @@ The Stage-C data directory contains `clip_store/clip-index.json` and `confirmati
 
 ### Understanding Benchmarks (under `transformers==4.57.5`)
 
+Prepare the public CV-Bench inputs and the pinned scoring backend with `"$UND_PY" scripts/prepare_cvbench.py --data-root "$SPATIALWM_DATA_ROOT/spatial_vqa"`. The evaluator checks all 2,638 items before reporting an official result. A run with `--limit` records sample accuracy only.
+
 In the understanding environment, assemble the checkpoint once before launching multiple workers. Keep all four parts until verification finishes. Allow about 211 GiB for the release and the assembled checkpoint together.
 
 ```bash
-pip install -e ".[understanding]"
+source .venv-understanding/bin/activate
 python -c "from spatialwm.config import ensure_understanding_checkpoint, resolve_release_paths; ensure_understanding_checkpoint(resolve_release_paths().understanding_pt)"
-cp SHA256SUMS.txt "$SPATIALWM_RELEASE_ROOT/SHA256SUMS.txt"
 (cd "$SPATIALWM_RELEASE_ROOT" && sha256sum -c SHA256SUMS.txt)
 python -c "from spatialwm.config import EXPECTED_SHA256, resolve_release_paths, sha256_file; p=resolve_release_paths().understanding_pt; assert sha256_file(p)==EXPECTED_SHA256['understanding']"
 ```
@@ -239,25 +253,25 @@ The released CoGT sampler uses a four-step joint pass for the perspective field 
 
 ```bash
 export SPATIALWM_COGT_MAPS="$SPATIALWM_RELEASE_ROOT/reports/cogt_maps"
-python scripts/prepare_cogt_maps.py --task camera --data-root $SPATIALWM_DATA_ROOT/geocalib
-python scripts/prepare_cogt_maps.py --task vqa --data-root $SPATIALWM_DATA_ROOT/spatial_vqa \
+"$GEN_PY" scripts/prepare_cogt_maps.py --task camera --data-root $SPATIALWM_DATA_ROOT/geocalib
+"$GEN_PY" scripts/prepare_cogt_maps.py --task vqa --data-root $SPATIALWM_DATA_ROOT/spatial_vqa \
   --benches cvbench_full,mmsi_full
-python scripts/prepare_cogt_maps.py --task vqa --data-root $SPATIALWM_DATA_ROOT/spatial_vqa \
+"$GEN_PY" scripts/prepare_cogt_maps.py --task vqa --data-root $SPATIALWM_DATA_ROOT/spatial_vqa \
   --benches vsi_official --vsi-frames 32
 ```
 
 Run the evaluations in the understanding environment with the same `SPATIALWM_COGT_MAPS`.
 
-The camera script reports a square-crop Direct prediction (`sq_orig`). Its CoGT estimate combines square and aspect-ratio-matched crops with flip-averaged Direct predictions before field refinement.
+The default `--camera-protocol square` uses one shared square crop for Direct and CoGT. To evaluate the earlier multi-crop and flip ensemble, pass `--camera-protocol augmented` to both cache preparation and camera evaluation. The two protocols write separate reports.
 
-The spatial reasoning script combines option log probabilities on CV-Bench and BLINK. It decodes answers directly from each pass on VSI-Bench and MMSI-Bench. The example adds a geometric prompt to multi-image MMSI-Bench questions in the CoGT pass.
+CV-Bench and BLINK use equal-weight option log-probability fusion. VSI-Bench and MMSI-Bench decode each pass separately. The commands below omit the optional geometry prompt. Add `--save-predictions` to record answers and, where applicable, option scores.
 
 ```bash
 # Camera perception on MegaDepth, TartanAir and LaMAR (2,000 images each)
 torchrun --nproc_per_node=8 scripts/eval_camera.py --data-root $SPATIALWM_DATA_ROOT/geocalib
 
 # CV-Bench, MMSI-Bench and VSI-Bench (32 frames)
-SPATIALWM_SHARD_DIR="$(mktemp -d)" torchrun --nproc_per_node=8 scripts/eval_vqa.py --data-root $SPATIALWM_DATA_ROOT/spatial_vqa --benches cvbench_full,mmsi_full --use-3d-hint --out reports/cv_mmsi.json
+SPATIALWM_SHARD_DIR="$(mktemp -d)" torchrun --nproc_per_node=8 scripts/eval_vqa.py --data-root $SPATIALWM_DATA_ROOT/spatial_vqa --benches cvbench_full,mmsi_full --out reports/cv_mmsi.json
 SPATIALWM_SHARD_DIR="$(mktemp -d)" torchrun --nproc_per_node=8 scripts/eval_vqa.py --data-root $SPATIALWM_DATA_ROOT/spatial_vqa --benches vsi_official --vsi-frames 32 --out reports/vsi.json
 ```
 
@@ -274,7 +288,7 @@ hf download BLINK-Benchmark/BLINK --repo-type dataset \
   --include '*/val-*.parquet' --local-dir "$BLINK_ROOT"
 python scripts/blink_val.py "$BLINK_ROOT"
 # Generate geometry maps with the generation environment
-/path/to/generation-env/bin/python scripts/prepare_cogt_maps.py --task vqa \
+"$GEN_PY" scripts/prepare_cogt_maps.py --task vqa \
   --data-root "$SPATIALWM_DATA_ROOT/spatial_vqa" --benches blink1901
 SPATIALWM_SHARD_DIR="$(mktemp -d)" torchrun --standalone --nproc_per_node=8 scripts/eval_vqa.py \
   --data-root "$SPATIALWM_DATA_ROOT/spatial_vqa" --benches blink1901 --out reports/blink1901.json
@@ -295,7 +309,7 @@ SpatialWM/
 │   ├── __init__.py
 │   ├── backbone.py                  # Shared 33B H3 DiT + routed DenseStream adapter loader
 │   ├── bullet_time.py               # Zero-parameter freeze-observed & visible-surface reprojection
-│   ├── cogt.py                      # 4-step shared-DiT CoGT geometry cache & residual camera refinement
+│   ├── cogt.py                      # CoGT geometry cache (joint 4 + depth 1) & residual camera refinement
 │   ├── config.py                    # Portable release paths & verified split-checkpoint assembly
 │   ├── csrc/                        # C++17 surface mesh rasterizer extension
 │   ├── discrete.py                  # Discrete observation query runner (V-JEPA 2.1 + StateBridges)

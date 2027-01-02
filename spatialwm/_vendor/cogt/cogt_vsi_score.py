@@ -24,6 +24,8 @@ def load_official(directory):
     """Load the unchanged upstream pure scorer with its exact parsing dependency."""
     directory = Path(directory)
     receipt = json.loads((directory / "source.json").read_text())
+    if not {"utils.py", "mcq_extract.py"} <= receipt["files"].keys():
+        raise ValueError("VSI-Bench requires checksums for utils.py and mcq_extract.py")
     for name, info in receipt["files"].items():
         if digest(directory / name) != info["sha256"]:
             raise RuntimeError("Pinned upstream VSI scorer bytes changed")

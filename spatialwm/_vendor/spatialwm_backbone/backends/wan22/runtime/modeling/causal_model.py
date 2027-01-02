@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa
 # Copyright 2024-2025 The Alibaba Wan Team Authors. All rights reserved.
-# Copyright 2026 SpatialWM Contributors.
+# Copyright 2026 SolarWM Contributors.
 #
 # Modified from the Wan 2.2 architecture (see model.py in this directory, from
 # which WanRMSNorm, WanLayerNorm, WanCrossAttention, rope_params and
-# sinusoidal_embedding_1d are imported). Changes by SpatialWM: causal attention
+# sinusoidal_embedding_1d are imported). Changes by SolarWM: causal attention
 # over chunked history, camera conditioning through PRoPE, and the
 # sequence-parallel paths the causal routes need.
+# SpatialWM uses its own environment variable names for the compiler cache.
 from .attention import attention
 from .camera_prope import prope_qkv, prope_qkv_separate
 from .model import WanRMSNorm, WanLayerNorm, WanCrossAttention, rope_params, sinusoidal_embedding_1d

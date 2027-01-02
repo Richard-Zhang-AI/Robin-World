@@ -32,7 +32,6 @@ from spatialwm.bullet_time import (
     align_endpoint_return,
     apply_visible_surface_finish,
     build_multiview_bullet_time_condition,
-    run_bullet_time_rollout,
 )
 from spatialwm.config import ensure_runtime_paths, resolve_release_paths
 from spatialwm.generation import generate_video, load_memory_generator
@@ -46,8 +45,35 @@ DIE360_CAPTION = (
 )
 
 
-def sha256_bytes(b: bytes) -> str:
-    return hashlib.sha256(b).hexdigest()
+def resolve_reference(stage_dir: Path, scene: str, explicit: Path | None = None) -> Path:
+    """Use the supplied path or one unambiguous reference from the staged inputs."""
+    path = explicit if explicit is not None else stage_dir / f"{scene}_reference.mp4"
+    if path.is_file():
+        return path
+    if explicit is None:
+        # Older bundles label archived video sources as <scene>_<source>_generated.mp4.
+        matches = [p for p in stage_dir.glob(f"{scene}_*_generated.mp4") if p.is_file()]
+        if len(matches) == 1:
+            return matches[0]
+        if matches:
+            raise ValueError(f"Ambiguous reference. Select one with --{scene}-reference.")
+    raise FileNotFoundError(f"Missing {scene} reference: {path}")
+
+
+def reference_info(path: Path) -> dict[str, str]:
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return {"file": path.name, "sha256": digest.hexdigest(), "kind": "archived MP4"}
+
+
+def pixel_mae(a: np.ndarray, b: np.ndarray) -> float:
+    """Compare matching frames without broadcasting or allocating full float videos."""
+    if a.shape != b.shape or not a.size:
+        raise ValueError(f"Expected matching nonempty inputs, got {a.shape} and {b.shape}")
+    return round(float(np.mean([np.abs(x.astype(np.float32) - y.astype(np.float32)).mean(dtype=np.float64)
+                                for x, y in zip(a, b)])), 4)
 
 
 def load_ordinary_camera_inputs(data_root: Path) -> dict[str, torch.Tensor]:
@@ -67,10 +93,14 @@ def main() -> None:
     ap.add_argument("--data-root", type=Path, default=None)
     ap.add_argument("--stage-dir", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--ordinary-reference", type=Path, help="Archived ordinary-camera MP4, default ordinary_reference.mp4 in --stage-dir")
+    ap.add_argument("--die360-reference", type=Path, help="Archived orbit MP4, default die360_reference.mp4 in --stage-dir")
     ap.add_argument("--sp-size", type=int, default=2)
     args = ap.parse_args()
+    ordinary_path = resolve_reference(args.stage_dir, "ordinary", args.ordinary_reference)
+    die_reference_path = resolve_reference(args.stage_dir, "die360", args.die360_reference)
 
-    os.environ.setdefault("SPATIALWM_H3_ATTENTION", "flash")
+    os.environ.setdefault("SPATIALWM_H3_ATTENTION", "cudnn")
     paths = resolve_release_paths(release_root=args.release_root, data_root=args.data_root)
     ensure_runtime_paths()
 
@@ -220,7 +250,17 @@ def main() -> None:
     if sp_rank == 0:
         ord_hist_frames = ord_hist_res["frames"]
         ord_new_frames = ord_new_res["frames"]
-        die_raw_frames = die_raw_res["frames"]
+        die_raw_frames = die_raw_res["raw_frames"]
+
+        ordinary_ref = np.stack(imageio.mimread(str(ordinary_path), memtest=False), axis=0)
+        mae_hist_vs_ref = pixel_mae(ord_hist_frames, ordinary_ref)
+        mae_new_vs_ref = pixel_mae(ord_new_frames, ordinary_ref)
+        del ordinary_ref
+        mae_new_vs_hist = pixel_mae(ord_new_frames, ord_hist_frames)
+        die_ref_frames = np.stack(imageio.mimread(str(die_reference_path), memtest=False), axis=0)
+        mae_die_vs_ref = pixel_mae(die_raw_frames, die_ref_frames)
+        del die_ref_frames
+        raw_return_mae = pixel_mae(die_raw_frames[:1], die_raw_frames[-1:])
 
         imageio.mimsave(args.out / "ordinary_hist_cond.mp4", ord_hist_frames, fps=30, quality=8)
         imageio.mimsave(args.out / "ordinary_new_understanding.mp4", ord_new_frames, fps=30, quality=8)
@@ -234,40 +274,35 @@ def main() -> None:
         die_v0_finish = align_endpoint_return(die_v0_finish, v0_rgb, blend_frames=6)
         imageio.mimsave(args.out / "die360_unified_v0finish.mp4", die_v0_finish, fps=30, quality=8)
 
-        # Compare ordinary_hist vs ordinary_new vs Codex reference video
-        codex_ord_path = args.stage_dir / "ordinary_codex_generated.mp4"
-        codex_ord_frames = np.stack(imageio.mimread(str(codex_ord_path), memtest=False), axis=0)
-        mae_hist_vs_codex = float(np.mean(np.abs(ord_hist_frames.astype(np.float32) - codex_ord_frames.astype(np.float32))))
-        mae_new_vs_codex = float(np.mean(np.abs(ord_new_frames.astype(np.float32) - codex_ord_frames.astype(np.float32))))
-        mae_new_vs_hist = float(np.mean(np.abs(ord_new_frames.astype(np.float32) - ord_hist_frames.astype(np.float32))))
-
-        codex_die_path = args.stage_dir / "die360_codex_generated.mp4"
-        codex_die_frames = np.stack(imageio.mimread(str(codex_die_path), memtest=False), axis=0)
-        mae_die_vs_codex = float(np.mean(np.abs(die_raw_frames.astype(np.float32) - codex_die_frames.astype(np.float32))))
-
         report = {
             "ordinary_camera": {
                 "sample_id": "re10k__f088c85322065722__f006",
+                "reference": reference_info(ordinary_path),
                 "sp_size": args.sp_size,
                 "hist_cond_trace": ord_hist_res["memory_trace"],
                 "new_understanding_trace": ord_new_res["memory_trace"],
                 "trace_identical_between_hist_and_new": ord_hist_res["memory_trace"] == ord_new_res["memory_trace"],
-                "pixel_mae_hist_cond_vs_codex_mp4": round(mae_hist_vs_codex, 4),
-                "pixel_mae_new_understanding_vs_codex_mp4": round(mae_new_vs_codex, 4),
-                "pixel_mae_new_vs_hist_cond": round(mae_new_vs_hist, 4),
+                "pixel_mae_hist_cond_vs_reference_mp4": mae_hist_vs_ref,
+                "pixel_mae_new_understanding_vs_reference_mp4": mae_new_vs_ref,
+                "pixel_mae_new_vs_hist_cond": mae_new_vs_hist,
             },
             "die360_multiview_unified": {
                 "views": die_cfg["views"],
                 "trace": die_raw_res["memory_trace"],
-                "raw_return_mae": round(float(np.mean(np.abs(die_raw_frames[0].astype(np.float32) - die_raw_frames[-1].astype(np.float32)))), 4),
-                "v0_finish_return_mae": round(float(np.mean(np.abs(die_v0_finish[0].astype(np.float32) - die_v0_finish[-1].astype(np.float32)))), 4),
-                "pixel_mae_unified_raw_vs_codex_mp4": round(mae_die_vs_codex, 4),
+                "reference": reference_info(die_reference_path),
+                "raw_return_mae": raw_return_mae,
+                "pixel_mae_unified_raw_vs_reference_mp4": mae_die_vs_ref,
+                "v0_finish_preview": {
+                    "file": "die360_unified_v0finish.mp4",
+                    "endpoint_blend_frames": 6,
+                    "scored": False,
+                },
                 "v0_finish_stats": die_v0_stats,
             },
             "elapsed_sec": round(time.monotonic() - t0, 2),
         }
-        (args.out / "spec_gpu_acceptance.json").write_text(json.dumps(report, indent=2) + "\n")
-        print(json.dumps(report, indent=2), flush=True)
+        (args.out / "spec_gpu_acceptance.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
+        print(json.dumps(report, indent=2, allow_nan=False), flush=True)
 
     if args.sp_size > 1 and dist.is_initialized():
         dist.barrier()

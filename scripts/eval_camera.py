@@ -3,14 +3,14 @@
 
 Evaluates `understanding/imago_understanding_final_merged.pt` via `load_understanding_cogt()`
 under `transformers==4.57.5`, reporting all 12 GeoCalib metrics (Roll/Pitch/vFoV median error
-and AUC@1/5/10) for Direct (`sq_orig`) and CoGT (`cogt`). CoGT feeds four-step DiT geometry
-back into the understanding model and applies residual-gated perspective-field refinement.
+and AUC@1/5/10) for Direct (`sq_orig`), geometry-conditioned inference (`cogt_maps`) and
+orientation refinement (`cogt`) on identical square crops. The optional augmented protocol
+combines multiple input views and reports its results separately.
 """
 
 from __future__ import annotations
 
 import argparse
-from datetime import timedelta
 import json
 import math
 import os
@@ -25,6 +25,8 @@ import torch.distributed as dist
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
+from scripts.camera_views import add_camera_protocol_argument, camera_views, iter_camera_images
+from scripts.eval_workers import _gather_shards, _init_workers
 from spatialwm.cogt import CoGTMaps, add_cogt_arguments, default_cache_dir, prepare_missing_maps, refine_camera
 from spatialwm.config import ensure_runtime_paths, resolve_release_paths
 from spatialwm.understanding import load_understanding_cogt
@@ -134,6 +136,72 @@ def summarize_12(recs: list[dict], key: str) -> dict:
     )
 
 
+def _evaluate_batch(model, q_dir, cogt_maps, image_dir: Path, rows: list[dict], protocol: str) -> list[dict]:
+    """Use the same unflipped views for Direct, geometric memory and field fitting."""
+    views = [camera_views(image_dir / row["fname"], protocol) for row in rows]
+    sq = [v[0][0] for v in views]
+    direct_sq = _predict_batch(model, q_dir, sq)
+    if protocol == "augmented":
+        nt = [v[1][0] for v in views]
+        flip_sq = _predict_batch(model, q_dir, [ImageOps.mirror(im) for im in sq])
+        direct_nt = _predict_batch(model, q_dir, nt)
+        flip_nt = _predict_batch(model, q_dir, [ImageOps.mirror(im) for im in nt])
+    if cogt_maps is not None:
+        cogt_sq = _predict_batch(model, q_dir, sq, cogt_maps)
+        if protocol == "augmented":
+            cogt_nt = _predict_batch(model, q_dir, nt, cogt_maps)
+
+    records = []
+    for i, row in enumerate(rows):
+        ss = views[i][0][1]
+        direct = _to_full(direct_sq[i], ss)
+        rec = dict(
+            key=row["fname"],
+            camera=[math.degrees(float(row[c])) for c in ("roll", "pitch", "vfov")],
+            sq_orig=direct,
+        )
+        if protocol == "augmented":
+            ns = views[i][1][1]
+            native = _to_full(direct_nt[i], ns)
+            sq_sym = _avg_angles(direct, _sym_flip(_to_full(flip_sq[i], ss)))
+            nt_sym = _avg_angles(native, _sym_flip(_to_full(flip_nt[i], ns)))
+            blend = _avg_angles(nt_sym, sq_sym, 0.75)
+            if nt_sym is not None and sq_sym is not None:
+                blend[2] = 0.85 * nt_sym[2] + 0.15 * sq_sym[2]
+            rec.update(sq_sym=sq_sym, nt_orig=native, nt_sym=nt_sym, blend_geo=blend)
+
+        if cogt_maps is not None:
+            base = _to_full(cogt_sq[i], ss)
+            if protocol == "augmented":
+                generated = _avg_angles(_to_full(cogt_nt[i], ns), base, 0.75)
+                base = _avg_angles(blend, generated) if generated is not None else None
+            # Keep a failed prediction in the denominator. The fitted field can
+            # correct an orientation but cannot substitute for the model estimate.
+            rec.update(cogt_maps=base, cogt=base)
+            candidates = []
+            for image, scale in views[i]:
+                field = cogt_maps.load(image)
+                fitted = _to_full([float(x) for x in field["camera"]], scale)
+                residual = float(field["residual"])
+                if fitted is not None and math.isfinite(residual):
+                    candidates.append((residual, fitted))
+            if candidates:
+                residual, fitted = min(candidates, key=lambda x: x[0])
+                rec.update(field_camera=fitted, field_residual=residual,
+                           cogt=refine_camera(base, fitted, residual))
+        records.append(rec)
+    return records
+
+
+def _camera_modes(protocol: str, direct_only: bool) -> list[str]:
+    modes = ["sq_orig"]
+    if protocol == "augmented":
+        modes.extend(["sq_sym", "nt_orig", "nt_sym", "blend_geo"])
+    if not direct_only:
+        modes.extend(["cogt_maps", "cogt"])
+    return modes
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--release-root", type=Path, default=None)
@@ -145,6 +213,7 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--limit", type=int, default=None, help="Evaluate only the first N images of each benchmark")
     ap.add_argument("--direct-only", action="store_true", help="Run only the image-based camera estimates")
+    add_camera_protocol_argument(ap)
     add_cogt_arguments(ap)
     args = ap.parse_args()
 
@@ -152,155 +221,88 @@ def main() -> None:
     ensure_runtime_paths()
 
     from cogt_paper_eval import load_truth
-    from spatialwm_state.understanding.benchmarks import SQUARE
-    from spatialwm_state.understanding.camera_text import QUESTIONS
-    from spatialwm_state.understanding.model import chat_segment
-    from spatialwm_state.understanding.puffin import to_bucket
 
     rank = args.rank if args.rank >= 0 else int(os.environ.get("RANK", "0"))
     world = args.world if args.world > 0 else int(os.environ.get("WORLD_SIZE", "1"))
     local_rank = int(os.environ.get("LOCAL_RANK", "0"))
+    benches = [x.strip() for x in args.benches.split(",") if x.strip()]
+    if not 0 <= rank < world:
+        ap.error("Expected 0 <= rank < world")
+    if args.batch_size < 1:
+        ap.error("--batch-size must be positive")
+    if args.limit is not None and args.limit < 1:
+        ap.error("--limit must be positive")
+    if not benches or len(set(benches)) != len(benches):
+        ap.error("--benches must contain distinct, nonempty names")
+    bench_rows = {bench: load_truth(args.data_root, bench, False)[:args.limit] for bench in benches}
+
     torch.set_num_threads(2)
+    _init_workers(rank, world, task="camera")
+    try:
+        _run(args, paths, bench_rows, rank, world, local_rank)
+    finally:
+        if world > 1:
+            dist.destroy_process_group()
+
+
+def _run(args, paths, bench_rows, rank, world, local_rank):
+    from cogt_paper_eval import json_safe
+    from spatialwm_state.understanding.camera_text import QUESTIONS
+    from spatialwm_state.understanding.model import chat_segment
+
     torch.cuda.set_device(local_rank)
     device = torch.device("cuda", local_rank)
-
-    benches = [x.strip() for x in args.benches.split(",") if x.strip()]
-    bench_rows = {}
-    for bench in benches:
-        rows = load_truth(args.data_root, bench, False)
-        if args.limit is not None:
-            if args.limit < 1:
-                ap.error("--limit must be positive")
-            rows = rows[:args.limit]
-        bench_rows[bench] = rows
-
+    protocol = args.camera_protocol
     cogt_maps = None
     if not args.direct_only:
         cache_dir = default_cache_dir(paths, args.cogt_maps)
 
         def camera_images():
-            for bench in benches:
-                for row in bench_rows[bench][rank::world]:
-                    with Image.open(args.data_root / bench / "images" / row["fname"]) as src:
-                        rgb = src.convert("RGB")
-                    yield to_bucket(rgb, SQUARE)[0]
-                    yield to_bucket(rgb, None)[0]
+            for bench, rows in bench_rows.items():
+                yield from iter_camera_images(args.data_root / bench / "images", rows[rank::world], protocol)
 
         prepare_missing_maps(camera_images(), cache_dir, paths, args.generation_python)
         cogt_maps = CoGTMaps(cache_dir)
 
     model = load_understanding_cogt(device=device, paths=paths, strict_tf_version=True)
     q_dir, _ = chat_segment(model.tokenizer, QUESTIONS["direct"])
-    out_path = args.out or (paths.release_root / "reports/camera_3x2k.json")
-
-    results = dict(understanding_pt=str(paths.understanding_pt), world_size=world, benchmarks={})
-    for bench in benches:
+    suffix = "_augmented" if protocol == "augmented" else ""
+    if args.limit is not None:
+        suffix += f"_limit{args.limit}"
+    out_path = args.out or (paths.release_root / f"reports/camera_3x2k{suffix}.json")
+    results = dict(
+        understanding_pt=str(paths.understanding_pt), world_size=world, camera_protocol=protocol,
+        direct_only=args.direct_only, limit=args.limit, benchmarks={},
+    )
+    for bench, rows in bench_rows.items():
         t0 = time.monotonic()
-        rows = bench_rows[bench]
         mine = rows[rank::world]
         local = []
         for start in range(0, len(mine), args.batch_size):
-            blk = mine[start : start + args.batch_size]
-            sq_imgs, sq_flips, sq_scales = [], [], []
-            nt_imgs, nt_flips, nt_scales = [], [], []
-            gts, keys = [], []
-            for row in blk:
-                with Image.open(args.data_root / bench / "images" / row["fname"]) as src:
-                    rgb = src.convert("RGB")
-                gts.append([math.degrees(float(row[c])) for c in ("roll", "pitch", "vfov")])
-                keys.append(row["fname"])
-                im_sq, k_sq = to_bucket(rgb, SQUARE)
-                im_nt, k_nt = to_bucket(rgb, None)
-                sq_imgs.append(im_sq)
-                sq_flips.append(ImageOps.mirror(im_sq))
-                sq_scales.append(1.0 / k_sq)
-                nt_imgs.append(im_nt)
-                nt_flips.append(ImageOps.mirror(im_nt))
-                nt_scales.append(1.0 / k_nt)
+            batch = mine[start:start + args.batch_size]
+            local.extend(_evaluate_batch(model, q_dir, cogt_maps, args.data_root / bench / "images", batch, protocol))
 
-            p_sq = _predict_batch(model, q_dir, sq_imgs)
-            p_sqf = _predict_batch(model, q_dir, sq_flips)
-            p_nt = _predict_batch(model, q_dir, nt_imgs)
-            p_ntf = _predict_batch(model, q_dir, nt_flips)
-
-            if cogt_maps is not None:
-                c_sq_cogt = _predict_batch(model, q_dir, sq_imgs, cogt_maps)
-                c_nt_cogt = _predict_batch(model, q_dir, nt_imgs, cogt_maps)
-
-            for j, (k, gt, c_sq, c_sqf, s_sq, c_nt, c_ntf, s_nt) in enumerate(zip(
-                keys, gts, p_sq, p_sqf, sq_scales, p_nt, p_ntf, nt_scales
-            )):
-                f_sq = _to_full(c_sq, s_sq)
-                f_sqf = _sym_flip(_to_full(c_sqf, s_sq))
-                f_nt = _to_full(c_nt, s_nt)
-                f_ntf = _sym_flip(_to_full(c_ntf, s_nt))
-                sq_sym = _avg_angles(f_sq, f_sqf, 0.5)
-                nt_sym = _avg_angles(f_nt, f_ntf, 0.5)
-                if nt_sym is not None and sq_sym is not None:
-                    b_rp = _avg_angles(nt_sym, sq_sym, 0.75)
-                    b_vf = 0.85 * nt_sym[2] + 0.15 * sq_sym[2]
-                    blend_geo = [b_rp[0], b_rp[1], float(b_vf)]
-                else:
-                    blend_geo = nt_sym or sq_sym
-                rec = dict(key=k, camera=gt, sq_orig=f_sq, sq_sym=sq_sym, nt_orig=f_nt, nt_sym=nt_sym, blend_geo=blend_geo)
-                if cogt_maps is not None:
-                    g_sq = _to_full(c_sq_cogt[j], s_sq)
-                    g_nt = _to_full(c_nt_cogt[j], s_nt)
-                    # Combine geometry-conditioned estimates with the symmetric image-based estimates.
-                    base = blend_geo
-                    if g_nt is not None or g_sq is not None:
-                        generated = _avg_angles(g_nt, g_sq, 0.75)
-                        base = _avg_angles(blend_geo, generated, 0.5)
-                    sq_map = cogt_maps.load(sq_imgs[j])
-                    nt_map = cogt_maps.load(nt_imgs[j])
-                    candidates = []
-                    for m, scale in ((sq_map, s_sq), (nt_map, s_nt)):
-                        fitted = _to_full([float(x) for x in m["camera"]], scale)
-                        residual = float(m["residual"])
-                        if fitted is not None and math.isfinite(residual):
-                            candidates.append((residual, fitted))
-                    refined = base
-                    if candidates:
-                        residual, fitted = min(candidates, key=lambda x: x[0])
-                        refined = refine_camera(base, fitted, residual)
-                        rec.update(field_camera=fitted, field_residual=residual)
-                    rec.update(cogt_maps=base, cogt=refined)
-                local.append(rec)
-
-        if world > 1:
-            shard_dir = out_path.parent / "_cam_shards"
-            shard_dir.mkdir(parents=True, exist_ok=True)
-            tmp = shard_dir / f"{bench}.r{rank:02d}.tmp"
-            sp = shard_dir / f"{bench}.r{rank:02d}.json"
-            tmp.write_text(json.dumps(local))
-            tmp.replace(sp)
-            if rank == 0:
-                while not all((shard_dir / f"{bench}.r{r:02d}.json").is_file() for r in range(world)):
-                    time.sleep(0.5)
-                gathered = [json.loads((shard_dir / f"{bench}.r{r:02d}.json").read_text()) for r in range(world)]
-            else:
-                gathered = None
-        else:
-            gathered = [local]
-        if rank == 0:
-            recs = sorted([r for part in gathered for r in part], key=lambda x: x["key"])
-            bench_out = dict(dt_s=round(time.monotonic() - t0, 1))
-            modes = ["sq_orig", "sq_sym", "nt_orig", "nt_sym", "blend_geo"]
-            if cogt_maps is not None:
-                modes += ["cogt_maps", "cogt"]
-            for mode in modes:
-                sm = summarize_12(recs, mode)
-                bench_out[mode] = sm
-                print(
-                    f"CAM [{bench:11s}] {mode:9s} | Mean@1={sm['mean_auc1_pct']:5.2f}% | "
-                    f"R {sm['roll_err']:.2f}/{sm['roll_auc1']:.2f} | P {sm['pitch_err']:.2f}/{sm['pitch_auc1']:.2f} | F {sm['vfov_err']:.2f}/{sm['vfov_auc1']:.2f}",
-                    flush=True,
-                )
-            results["benchmarks"][bench] = bench_out
-            out_path.parent.mkdir(parents=True, exist_ok=True)
-            out_path.write_text(json.dumps(results, indent=2) + "\n")
+        recs = _gather_shards(local, rank, world)
+        if rank != 0:
+            continue
+        recs.sort(key=lambda r: r["key"])
+        if [r["key"] for r in recs] != sorted(row["fname"] for row in rows):
+            raise ValueError(f"{bench}: camera predictions do not cover the expected image IDs exactly")
+        bench_out = dict(dt_s=round(time.monotonic() - t0, 1))
+        for mode in _camera_modes(protocol, args.direct_only):
+            sm = summarize_12(recs, mode)
+            bench_out[mode] = sm
+            print(
+                f"CAM [{protocol} {bench:11s}] {mode:9s} | Mean@1={sm['mean_auc1_pct']:5.2f}% | "
+                f"R {sm['roll_err']:.2f}/{sm['roll_auc1']:.2f} | P {sm['pitch_err']:.2f}/{sm['pitch_auc1']:.2f} | "
+                f"F {sm['vfov_err']:.2f}/{sm['vfov_auc1']:.2f}",
+                flush=True,
+            )
+        results["benchmarks"][bench] = bench_out
 
     if rank == 0:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(json_safe(results), indent=2, allow_nan=False) + "\n")
         print(f"CAMERA_EVAL_DONE -> {out_path}", flush=True)
 
 

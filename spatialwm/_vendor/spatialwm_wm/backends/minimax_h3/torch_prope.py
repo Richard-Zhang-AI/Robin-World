@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0 AND MIT
 # Adapted from PRoPE (Projective Positional Encoding for Multiview
-# Transformers), MIT, Copyright (c) the PRoPE authors. Modified by SpatialWM
+# Transformers), MIT, Copyright (c) the PRoPE authors. Modified by SolarWM
 # for this backend's attention layout.
 """CUDA/torch implementation of the H3 camera-PRoPE suffix."""
 

@@ -25,8 +25,12 @@ def letter(text: str) -> str:
     return text.strip().strip("()").upper()
 
 
-def check_split(rows: list[dict]) -> str:
-    if len(rows) != len(VAL_IDS) or {r["key"] for r in rows} != VAL_IDS.keys():
+def check_split(rows: list[dict], *, smoke: bool = False) -> str:
+    keys = {r["key"] for r in rows}
+    if smoke:
+        if not rows or len(rows) != len(keys) or not keys <= VAL_IDS.keys():
+            raise ValueError("Expected a nonempty subset of distinct BLINK validation IDs")
+    elif len(rows) != len(VAL_IDS) or keys != VAL_IDS.keys():
         raise ValueError("Expected each of the 1,901 BLINK validation IDs exactly once.")
     answers = []
     for r in rows:
@@ -38,12 +42,17 @@ def check_split(rows: list[dict]) -> str:
     return hashlib.sha256("".join(sorted(answers)).encode()).hexdigest()
 
 
-def score_blink(predictions: list[dict]) -> dict:
-    digest = check_split([x["row"] for x in predictions])
+def score_blink(predictions: list[dict], *, smoke: bool = False) -> dict:
+    partial = smoke and len(predictions) < len(VAL_IDS)
+    digest = check_split([x["row"] for x in predictions], smoke=partial)
     correct = Counter()
     for item in predictions:
         row = item["row"]
         correct[row["category"]] += int(letter(item["pred"]) == letter(row["gold"]))
+    if partial:
+        total = sum(correct.values())
+        return {"smoke_test": True, "n": len(predictions), "correct": total,
+                "micro_pct": round(100 * total / len(predictions), 2)}
     scores = {task: 100 * correct[task] / n for task, n in TASK_SIZES.items()}
     total = sum(correct.values())
     return {

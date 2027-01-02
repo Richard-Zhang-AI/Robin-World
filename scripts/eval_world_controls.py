@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import argparse
 import gc
+import hashlib
 import json
 import math
 import os
 import sys
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -52,11 +54,30 @@ def psnr_ssim(pred: torch.Tensor, ref: torch.Tensor) -> tuple[float, float]:
     return psnr, ssim
 
 
-def _select_store_rows(store: Path, max_clips: int) -> list[dict[str, Any]]:
-    rows = [json.loads(l) for l in (store / "index.jsonl").read_text().splitlines() if l.strip()]
-    val = [r for r in rows if r.get("split") == "val"]
-    pool = val if len(val) >= max_clips else rows
-    return pool[:max_clips]
+def _select_store_rows(store: Path, max_clips: int, *, hash_order: bool = False) -> list[dict[str, Any]]:
+    """Select only explicitly held-out rows, even when the store is small."""
+    if max_clips <= 0:
+        raise ValueError("max_clips must be positive")
+    with (store / "index.jsonl").open() as index:
+        rows = (json.loads(line) for line in index if line.strip())
+        val = [r for r in rows if r.get("split") in ("val", "validation")]
+    if not val:
+        raise ValueError(f"{store}: no validation clips (split must be val or validation)")
+    if len({r["sample_id"] for r in val}) != len(val):
+        raise ValueError(f"{store}: duplicate validation sample IDs")
+    if len(val) < max_clips:
+        warnings.warn(f"{store}: requested {max_clips} clips, using only the {len(val)} validation clips available")
+    if hash_order:
+        val.sort(key=lambda r: hashlib.sha256(r["sample_id"].encode()).digest())
+    return val[:max_clips]
+
+
+def _verify_sample_ids(records: list[dict[str, Any]], expected: list[dict[str, Any]], store: str) -> None:
+    """Verify historical shards against the same validation index as new shards."""
+    if any(r.get("split", "val") not in ("val", "validation") for r in records):
+        raise ValueError(f"{store}: non-validation records found in result shards")
+    if not records or sorted(r["sample_id"] for r in records) != sorted(r["sample_id"] for r in expected):
+        raise ValueError(f"{store}: result shards do not match the selected validation sample IDs")
 
 
 def main() -> None:
@@ -78,12 +99,17 @@ def main() -> None:
     ap.add_argument("--feedback-gain", type=float, default=0.85)
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
+    if args.world < 1 or not 0 <= args.rank < args.world:
+        ap.error("require --world > 0 and 0 <= --rank < --world")
+    qframes = [int(x) for x in args.frames.split(",") if x.strip()]
+    if not qframes or args.steps < 1:
+        ap.error("provide query frames and a positive number of steps")
     if args.closed_loop:
         if not args.aggregate and not args.understanding_python:
             ap.error("--closed-loop requires --understanding-python or SPATIALWM_UNDERSTANDING_PYTHON")
         if args.feedback_steps < 1 or args.feedback_gain <= 0:
             ap.error("--feedback-steps and --feedback-gain must be positive")
-        if any(int(x) <= 0 for x in args.frames.split(",") if x.strip()):
+        if min(qframes) <= 0:
             ap.error("Closed-loop query frames must be greater than zero")
 
     paths = resolve_release_paths(release_root=args.release_root, data_root=args.data_root)
@@ -92,15 +118,28 @@ def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     prefix = f"{args.store_name}.closed_loop" if args.closed_loop else args.store_name
 
+    stores = args.data_root / "world_stores" if (args.data_root / "world_stores").is_dir() else args.data_root
+    store = stores / args.store_name
+    selected = _select_store_rows(store, args.max_clips)
+    settings = {"steps": args.steps, "frames": qframes, "seed": args.seed}
+    if args.closed_loop:
+        settings.update(feedback_gain=args.feedback_gain, feedback_steps=args.feedback_steps)
+
     if args.aggregate:
         files = [out_dir / f"{prefix}.r{r:02d}.jsonl" for r in range(args.world)]
         missing = [p.name for p in files if not p.is_file()]
-        assert not missing, f"Missing shards: {missing}"
+        if missing:
+            raise ValueError(f"Missing shards: {missing}")
         rows = [json.loads(l) for p in files for l in p.read_text().splitlines() if l.strip()]
+        _verify_sample_ids(rows, selected, args.store_name)
+        if any(r.get("settings") != settings for r in rows):
+            raise ValueError("Missing or mismatched run settings. Regenerate shards with the same arguments.")
         summary = {
             "store": args.store_name,
+            "split": "val",
+            "requested_clips": args.max_clips,
+            **settings,
             "n_clips": len(rows),
-            "steps": args.steps,
             "psnr_mean": round(float(np.mean([r["psnr_mean"] for r in rows])), 3),
             "ssim_mean": round(float(np.mean([r["ssim_mean"] for r in rows])), 4),
         }
@@ -108,20 +147,15 @@ def main() -> None:
             from spatialwm.feedback import summarize_feedback
 
             summary.update(summarize_feedback(rows))
-            summary["feedback_gain"] = args.feedback_gain
-            summary["feedback_steps"] = args.feedback_steps
         rep = out_dir / f"{prefix}_summary.json"
         rep.write_text(json.dumps(summary, indent=2) + "\n")
         print(json.dumps(summary, indent=2), flush=True)
         return
 
-    stores = args.data_root / "world_stores" if (args.data_root / "world_stores").is_dir() else args.data_root
-    store = stores / args.store_name
-    rows = _select_store_rows(store, args.max_clips)[args.rank :: args.world]
+    rows = selected[args.rank :: args.world]
     if not rows:
         (out_dir / f"{prefix}.r{args.rank:02d}.jsonl").write_text("")
         return
-    qframes = [int(x) for x in args.frames.split(",") if x.strip()]
 
     device = torch.device("cuda:0")
     torch.cuda.set_device(device)
@@ -156,7 +190,9 @@ def main() -> None:
                 "psnr_mean": round(float(np.mean([x[0] for x in ps_list])), 3),
                 "ssim_mean": round(float(np.mean([x[1] for x in ps_list])), 4),
             })
-    (out_dir / f"{prefix}.r{args.rank:02d}.jsonl").write_text("".join(json.dumps(x) + "\n" for x in recs))
+    for rec in recs:
+        rec.update(split="val", settings=settings)
+    (out_dir / f"{prefix}.r{args.rank:02d}.jsonl").write_text("".join(json.dumps(x, allow_nan=False) + "\n" for x in recs))
     print(f"[controls r{args.rank:02d}] {args.store_name} done n={len(recs)}", flush=True)
 
 

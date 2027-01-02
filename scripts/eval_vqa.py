@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Official Spatial Reasoning Evaluation (CV-Bench, VSI-Bench, MMSI-Bench, BLINK) on merged SpatialWM.
+"""Evaluate Direct and CoGT on CV-Bench, VSI-Bench, MMSI-Bench and BLINK.
 
-Evaluates `understanding/imago_understanding_final_merged.pt` via `load_understanding_cogt()`
-under `transformers==4.57.5` for both Direct (2D DINOv3 SGF) and CoGT (four-step geometry from the shared H3 DiT).
+CV-Bench and BLINK combine option log probabilities from both passes.
+VSI-Bench and MMSI-Bench decode a separate answer from each pass.
 """
 
 from __future__ import annotations
 
 import argparse
 from collections import defaultdict
-from datetime import timedelta
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -26,26 +26,9 @@ from spatialwm.cogt import CoGTMaps, add_cogt_arguments, default_cache_dir, prep
 from spatialwm.config import ensure_runtime_paths, resolve_release_paths
 from spatialwm.understanding import load_understanding_cogt
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from blink_val import load_blink, score_blink
-
-
-def _gather_shards(local: list[dict], shard_dir: Path, tag: str, rank: int, world: int) -> list[dict] | None:
-    if world <= 1:
-        return local
-    shard_dir.mkdir(parents=True, exist_ok=True)
-    tmp = shard_dir / f"{tag}.r{rank:02d}.tmp"
-    sp = shard_dir / f"{tag}.r{rank:02d}.json"
-    tmp.write_text(json.dumps(local))
-    tmp.replace(sp)
-    if rank != 0:
-        return None
-    while not all((shard_dir / f"{tag}.r{r:02d}.json").is_file() for r in range(world)):
-        time.sleep(0.5)
-    out = []
-    for r in range(world):
-        out.extend(json.loads((shard_dir / f"{tag}.r{r:02d}.json").read_text()))
-    return out
+from scripts.blink_val import load_blink, score_blink
+from scripts.prepare_cvbench import validate_cvbench
+from scripts.eval_workers import _gather_shards, _init_workers
 
 
 def clean_prompt(raw_q: str, *, mode: str) -> str:
@@ -119,24 +102,47 @@ def load_native_video_frames(frame_dir: str, n_frames: int = 16, jitter: int = 0
     return normalize_multi_images(imgs, max_side=max_side)
 
 
-def score_official(bench: str, rows: list[dict], data_root: Path) -> dict:
-    if bench == "blink1901":
-        return score_blink(rows)
+@lru_cache(maxsize=2)
+def _load_scorer(bench: str, data_root: Path):
+    if bench == "cvbench_full":
+        from cogt_cvbench_score import load_official
+        folder = data_root / "cvbench_full_data/official_evaluator"
+    elif bench == "vsi_official":
+        from cogt_vsi_score import load_official
+        folder = data_root / "vsi_official_data/official_evaluator"
+    else:
+        raise ValueError(f"No external scorer for {bench}")
+    missing = [name for name in ("source.json", "utils.py", "mcq_extract.py") if not (folder / name).is_file()]
+    if missing:
+        raise FileNotFoundError(f"{bench} requires a pinned scoring bundle in {folder}. Missing {', '.join(missing)}")
+    return load_official(folder)
 
-    from spatialwm_state.understanding.spatial_vqa import score_vqa_prediction
-    from cogt_cvbench_score import load_official as load_cv, score as cv_score, summarize as cv_sum
-    from cogt_vsi_score import load_official as load_vsi, score as vsi_score, summarize as vsi_sum
+
+def score_official(bench: str, rows: list[dict], data_root: Path, *, smoke: bool = False) -> dict:
+    if bench == "blink1901":
+        return score_blink(rows, smoke=smoke)
 
     if bench == "cvbench_full":
-        scorer = load_cv(data_root / "cvbench_full_data/official_evaluator")
+        from cogt_cvbench_score import score as cv_score, summarize as cv_sum
+
+        # Recheck the gathered IDs, even if all workers returned the expected count.
+        validate_cvbench([x["row"] for x in rows], smoke=smoke)
+        scorer = _load_scorer(bench, data_root)
         offs = [cv_score(scorer, x["row"], x["pred"])[1] for x in rows]
+        if smoke:
+            correct = sum(int(r["is_correct"]) for r in offs)
+            return dict(n=len(rows), smoke_test=True, official_pct=None, complete_sources=False,
+                        micro_pct=round(100 * correct / len(rows), 2))
         s_cv = cv_sum(scorer, offs)
         return dict(
             n=len(rows),
-            official_pct=round(float(s_cv["official_source_balanced_pct"] or s_cv["micro_pct"]), 2),
+            official_pct=round(float(s_cv["official_source_balanced_pct"]), 2) if s_cv["complete_sources"] else None,
+            complete_sources=s_cv["complete_sources"],
             micro_pct=round(float(s_cv["micro_pct"]), 2),
         )
     if bench == "mmsi_full":
+        from spatialwm_state.understanding.spatial_vqa import score_vqa_prediction
+
         scs = [float(score_vqa_prediction(x["pred"], x["row"]["gold"])) for x in rows]
         by_cat = defaultdict(list)
         for x, sc in zip(rows, scs):
@@ -147,12 +153,15 @@ def score_official(bench: str, rows: list[dict], data_root: Path) -> dict:
             by_cat={k: round(100.0 * sum(v) / len(v), 2) for k, v in sorted(by_cat.items())},
         )
     if bench == "vsi_official":
-        scorer = load_vsi(data_root / "vsi_official_data/official_evaluator")
+        from cogt_vsi_score import score as vsi_score, summarize as vsi_sum
+
+        scorer = _load_scorer(bench, data_root)
         offs = [vsi_score(scorer, x["row"]["original"], x["pred"])[1] for x in rows]
         s_vsi = vsi_sum(scorer, offs)
         return dict(
             n=len(rows),
-            macro_pct=round(float(s_vsi["official_macro_pct"] or s_vsi["micro_pct"]), 2),
+            macro_pct=round(float(s_vsi["official_macro_pct"]), 2) if s_vsi["complete_question_types"] else None,
+            complete_question_types=s_vsi["complete_question_types"],
             micro_pct=round(float(s_vsi["micro_pct"]), 2),
             subscores_pct={k: round(float(v), 2) for k, v in s_vsi.get("subscores_pct", {}).items()},
         )
@@ -214,19 +223,31 @@ def iter_vqa_cogt_images(benches: dict[str, list[dict]], data_root: Path, vsi_fr
                 yield from vqa_images(bench, row, logp=bench in ("blink1901", "cvbench_full"))
 
 
-def _infer_valid_letters(question: str) -> list[str]:
-    found = [ch for ch in ("A", "B", "C", "D", "E") if f"({ch})" in question or f"\n{ch}." in question or f" {ch}." in question]
+_OPTION_LETTERS = "ABCDEF"  # CV-Bench counting questions can have six options.
+
+
+def _infer_valid_letters(question: str, choices=None) -> list[str]:
+    if choices:
+        if not 2 <= len(choices) <= len(_OPTION_LETTERS):
+            raise ValueError(f"Unsupported number of answer choices: {len(choices)}")
+        return list(_OPTION_LETTERS[:len(choices)])
+    found = [
+        ch for ch in _OPTION_LETTERS
+        if f"({ch})" in question or f"\n{ch}." in question or f" {ch}." in question or question.startswith(f"{ch}.")
+    ]
     return found if len(found) >= 2 else ["A", "B", "C", "D"]
 
 
 def _build_option_token_groups(tokenizer) -> dict[str, list[int]]:
     groups = {}
-    for ch in ("A", "B", "C", "D", "E"):
+    for ch in _OPTION_LETTERS:
         tids = set()
         for s in (ch, f"({ch}", f" {ch}", ch.lower()):
             ids = tokenizer(s, add_special_tokens=False)["input_ids"]
             if len(ids) == 1:
                 tids.add(int(ids[0]))
+        if not tids:
+            raise ValueError(f"Tokenizer has no single-token representation for option {ch}")
         groups[ch] = sorted(tids)
     return groups
 
@@ -280,10 +301,7 @@ def eval_mcq_logp_fusion(model, bench: str, rows: list[dict], *, rank: int, worl
         else:
             q_raw = row["question"]
 
-        if bench == "blink1901" and row.get("choices"):
-            valid = list("ABCD"[:len(row["choices"])])
-        else:
-            valid = _infer_valid_letters(q_raw)
+        valid = _infer_valid_letters(q_raw, row.get("choices"))
 
         pix0, grid0 = model.vision_inputs([imgs[0]])
         pref = model.encode_prefix(pix0, grid0, hidden=False)
@@ -301,7 +319,7 @@ def eval_mcq_logp_fusion(model, bench: str, rows: list[dict], *, rank: int, worl
             pred_2d = max(valid, key=lambda c: sc_2d[c])
 
         if cogt_maps is None:
-            local_dir.append(dict(row=row, pred=pred_2d))
+            local_dir.append(dict(row=row, pred=pred_2d, option_logp={c: sc_2d[c] for c in valid}))
             continue
         v_3d = model.build_clean_direct_view(pix, grid, images=frames, force_3d=True)
         pack = cogt_maps.pack(imgs, save_max_side=320)
@@ -313,14 +331,14 @@ def eval_mcq_logp_fusion(model, bench: str, rows: list[dict], *, rank: int, worl
             sc_3d = _next_token_option_scores(model, pref, prompt_ids, v_3d, opt_groups)
         pred_cogt = max(valid, key=lambda c: 0.5 * (sc_2d[c] + sc_3d[c]))
 
-        local_dir.append(dict(row=row, pred=pred_2d))
-        local_cogt.append(dict(row=row, pred=pred_cogt))
+        local_dir.append(dict(row=row, pred=pred_2d, option_logp={c: sc_2d[c] for c in valid}))
+        local_cogt.append(dict(row=row, pred=pred_cogt,
+                               option_logp={c: 0.5 * (sc_2d[c] + sc_3d[c]) for c in valid}))
         if rank == 0 and ((idx + 1) % 20 == 0 or (idx + 1) == len(mine)):
             print(f"[{bench}] r0 {idx+1}/{len(mine)} dt={time.monotonic()-t0:.1f}s", flush=True)
 
-    shard_dir = Path(os.environ.get("SPATIALWM_SHARD_DIR", "/tmp/spatialwm_vqa_shards"))
-    g_dir = _gather_shards(local_dir, shard_dir, f"{bench}_direct", rank, world)
-    g_cogt = _gather_shards(local_cogt, shard_dir, f"{bench}_cogt", rank, world)
+    g_dir = _gather_shards(local_dir, rank, world)
+    g_cogt = _gather_shards(local_cogt, rank, world)
     if rank == 0 and g_dir is not None and g_cogt is not None:
         return {"direct": g_dir, "cogt": g_cogt}
     return None
@@ -363,7 +381,6 @@ def eval_non_vsi(
         pack = None
         if is_3d:
             v = model.build_clean_direct_view(pix, grid, images=frames, force_3d=True)
-            proc_res = 392 if len(imgs) > 1 else 504
             pack = cogt_maps.pack(imgs, save_max_side=320)
             mem = model.encode_cogt_memory(
                 v, pack["maps"].float().to(device),
@@ -381,7 +398,7 @@ def eval_non_vsi(
         if rank == 0 and ((idx + 1) % 40 == 0 or (idx + 1) == len(mine)):
             print(f"[{bench} {arm_name}] r0 {idx+1}/{len(mine)} dt={time.monotonic()-t0:.1f}s", flush=True)
 
-    return _gather_shards(local, Path(os.environ.get("SPATIALWM_SHARD_DIR", "/tmp/spatialwm_vqa_shards")), f"{bench}_{arm_name}", rank, world)
+    return _gather_shards(local, rank, world)
 
 
 @torch.inference_mode()
@@ -438,7 +455,15 @@ def eval_vsi(
         if rank == 0 and ((v_idx + 1) % 3 == 0 or (v_idx + 1) == len(my_vids)):
             print(f"[vsi_official {arm_name}] r0 vid {v_idx+1}/{len(my_vids)} ({len(local)} qs) dt={time.monotonic()-t0:.1f}s", flush=True)
 
-    return _gather_shards(local, Path(os.environ.get("SPATIALWM_SHARD_DIR", "/tmp/spatialwm_vqa_shards")), f"vsi_{arm_name}", rank, world)
+    return _gather_shards(local, rank, world)
+
+
+def _manifest_image(root: Path, value: str) -> str:
+    path = Path(value)
+    if path.is_absolute():
+        return str(path)
+    local = root / path
+    return str((local if local.is_file() or not path.is_file() else path).resolve())
 
 
 def load_benchmark_rows(bench: str, data_root: Path) -> list[dict]:
@@ -450,15 +475,18 @@ def load_benchmark_rows(bench: str, data_root: Path) -> list[dict]:
         cv_dir = data_root / "cvbench_full_data"
         rows = [json.loads(l) for l in (cv_dir / "manifest.jsonl").read_text().splitlines() if l.strip()]
         for r in rows:
-            if not Path(r["image"]).is_file() and (cv_dir / r["image"]).is_file():
-                r["image"] = str((cv_dir / r["image"]).resolve())
+            r["image"] = _manifest_image(cv_dir, r["image"])
         return rows
     if bench == "mmsi_full":
         m_dir = data_root / "easi_all_images/mmsi_bench"
         rows = [json.loads(l) for l in (m_dir / "manifest.jsonl").read_text().splitlines() if l.strip()]
         for r in rows:
-            if not Path(r["image"]).is_file() and (m_dir / r["image"]).is_file():
-                r["image"] = str((m_dir / r["image"]).resolve())
+            if r.get("image"):
+                r["image"] = _manifest_image(m_dir, r["image"])
+            if r.get("original_images"):
+                r["original_images"] = [_manifest_image(m_dir, img) for img in r["original_images"]]
+                if not r.get("image") and len(r["original_images"]) == 1:
+                    r["image"] = r["original_images"][0]
         return rows
     if bench == "blink1901":
         return load_blink(data_root / "blink")
@@ -473,6 +501,35 @@ def limit_rows(bench: str, rows: list[dict], limit: int) -> list[dict]:
     return [r for r in rows if (r["original"]["dataset"], r["original"]["scene_name"]) in selected]
 
 
+def scoring_protocol(bench: str, arm: str, hint: bool) -> dict:
+    if bench in ("cvbench_full", "blink1901"):
+        return {
+            "decoder": "option_log_probability",
+            "direct_weight": 1.0 if arm == "direct" else 0.5,
+            "geometry_weight": 0.0 if arm == "direct" else 0.5,
+            "geometric_prompt": False,
+        }
+    return {
+        "decoder": "generate",
+        "geometry_conditioned": arm == "cogt",
+        "geometric_prompt": bool(hint and arm == "cogt" and bench in ("vsi_official", "mmsi_full")),
+    }
+
+
+def prediction_record(item: dict) -> dict:
+    row = item["row"]
+    fields = ("key", "id", "uid", "question_id", "idx", "category")
+    data = {k: row[k] for k in fields if k in row}
+    if not any(k in data for k in fields[:-1]):
+        import hashlib
+        canonical = json.dumps(row, sort_keys=True, ensure_ascii=False).encode()
+        data["row_sha256"] = hashlib.sha256(canonical).hexdigest()
+    data["answer"] = item["pred"]
+    if "option_logp" in item:
+        data["option_logp"] = item["option_logp"]
+    return data
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--release-root", type=Path, default=None)
@@ -484,6 +541,8 @@ def main() -> None:
     ap.add_argument("--rank", type=int, default=-1)
     ap.add_argument("--world", type=int, default=-1)
     ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--save-predictions", action="store_true",
+                    help="Include per-question predictions and option log probabilities in the report")
     ap.add_argument("--limit", type=int, default=None, help="Evaluate only the first N questions (or VSI videos) for a smoke test")
     add_cogt_arguments(ap)
     args = ap.parse_args()
@@ -497,13 +556,38 @@ def main() -> None:
 
     bench_list = [x.strip() for x in args.benches.split(",") if x.strip()]
     arm_list = [x.strip() for x in args.arms.split(",") if x.strip()]
-    out_path = args.out or (paths.release_root / "reports/vqa_eval.json")
+    if not bench_list or len(set(bench_list)) != len(bench_list):
+        ap.error("Select each benchmark exactly once")
+    if not arm_list or len(set(arm_list)) != len(arm_list) or set(arm_list) - {"direct", "cogt"}:
+        ap.error("--arms must be direct, cogt, or direct,cogt")
+    if not 0 <= rank < world:
+        ap.error("Expected 0 <= rank < world")
+    if args.vsi_frames < 1:
+        ap.error("--vsi-frames must be positive")
+    stem = "vqa_eval" if args.limit is None else f"vqa_eval_limit{args.limit}"
+    out_path = args.out or (paths.release_root / "reports" / f"{stem}.json")
     benches = {b: load_benchmark_rows(b, args.data_root) for b in bench_list}
     if args.limit is not None:
         if args.limit < 1:
             ap.error("--limit must be positive")
         benches = {b: limit_rows(b, rows, args.limit) for b, rows in benches.items()}
 
+    if any(not rows for rows in benches.values()):
+        ap.error("A selected benchmark has no examples")
+    if "cvbench_full" in benches:
+        validate_cvbench(benches["cvbench_full"], smoke=args.limit is not None)
+    for bench in bench_list:
+        if bench in ("cvbench_full", "vsi_official"):
+            _load_scorer(bench, args.data_root)
+    _init_workers(rank, world)
+    try:
+        _run(args, paths, benches, bench_list, arm_list, out_path, rank, world, local_rank)
+    finally:
+        if world > 1:
+            torch.distributed.destroy_process_group()
+
+
+def _run(args, paths, benches, bench_list, arm_list, out_path, rank, world, local_rank):
     torch.cuda.set_device(local_rank)
     device = torch.device("cuda", local_rank)
     cogt_maps = None
@@ -517,17 +601,31 @@ def main() -> None:
     model = load_understanding_cogt(device=device, paths=paths, strict_tf_version=True)
     model._spatialwm_cogt_maps = cogt_maps
     results = {"understanding_pt": str(paths.understanding_pt), "vsi_frames": args.vsi_frames, "arms": {}}
+    if args.limit is not None:
+        results["smoke_test"] = True
+        results["limit"] = args.limit
+
+    def record(arm, benchmark, rows):
+        if len(rows) != len(benches[benchmark]):
+            raise ValueError(f"{benchmark}: expected {len(benches[benchmark])} predictions, received {len(rows)}")
+        score = score_official(benchmark, rows, args.data_root, smoke=args.limit is not None)
+        results["arms"].setdefault(arm, {})[benchmark] = score
+        results.setdefault("protocols", {}).setdefault(arm, {})[benchmark] = scoring_protocol(
+            benchmark, arm, args.use_3d_hint)
+        if args.save_predictions:
+            results.setdefault("predictions", {}).setdefault(arm, {})[benchmark] = [
+                prediction_record(item) for item in rows
+            ]
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(results, indent=2) + "\n")
+        print(f"VQA_DONE {arm} {benchmark}: {json.dumps(score)}", flush=True)
+
     logp_benches = [b for b in ("blink1901", "cvbench_full") if b in bench_list]
     for lb in logp_benches:
         res_lb = eval_mcq_logp_fusion(model, lb, benches[lb], rank=rank, world=world)
         if rank == 0 and res_lb is not None:
             for arm_k in arm_list:
-                if arm_k in res_lb:
-                    sc = score_official(lb, res_lb[arm_k], args.data_root)
-                    results["arms"].setdefault(arm_k, {})[lb] = sc
-                    out_path.parent.mkdir(parents=True, exist_ok=True)
-                    out_path.write_text(json.dumps(results, indent=2) + "\n")
-                    print(f"VQA_DONE {arm_k} {lb}: {json.dumps(sc)}", flush=True)
+                record(arm_k, lb, res_lb[arm_k])
     for arm in arm_list:
         is_3d = arm == "cogt"
         for b in bench_list:
@@ -538,11 +636,7 @@ def main() -> None:
             else:
                 out_rows = eval_non_vsi(model, b, benches[b], arm_name=arm, is_3d=is_3d, use_3d_hint=(args.use_3d_hint and is_3d), rank=rank, world=world)
             if rank == 0 and out_rows is not None:
-                sc = score_official(b, out_rows, args.data_root)
-                results["arms"].setdefault(arm, {})[b] = sc
-                out_path.parent.mkdir(parents=True, exist_ok=True)
-                out_path.write_text(json.dumps(results, indent=2) + "\n")
-                print(f"VQA_DONE {arm} {b}: {json.dumps(sc)}", flush=True)
+                record(arm, b, out_rows)
 
 
 if __name__ == "__main__":

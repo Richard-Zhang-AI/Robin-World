@@ -59,7 +59,9 @@ def load_qwen_for_generation(
     qwen_cfg = Qwen3VLConfig.from_pretrained(str(h3_dir / "text_encoder"))
     with torch.device("meta"):
         te = Qwen3VLForConditionalGeneration(qwen_cfg)
-    te = te.to_empty(device="cpu").to(torch.bfloat16)
+    # Assign the mapped tensors directly. An empty CPU model would allocate
+    # another full copy before the strict state-dict assignment.
+    te = te.to(torch.bfloat16)
     te.load_state_dict(pkg["text_encoder"], strict=True, assign=True)
     te.model.language_model.rotary_emb = Qwen3VLTextRotaryEmbedding(config=qwen_cfg.text_config)
     vis_head_dim = qwen_cfg.vision_config.hidden_size // qwen_cfg.vision_config.num_heads

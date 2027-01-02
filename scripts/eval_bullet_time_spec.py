@@ -1,16 +1,10 @@
 #!/usr/bin/env python3
-"""Unified Spec Acceptance & A/B Comparison Benchmark for SpatialWM Bullet-Time.
+"""CPU diagnostics for archived bullet-time clips and optional presentation edits.
 
-Implements the exact acceptance contract from the Bullet-Time handoff spec:
-  1. `ordinary_camera` (`re10k__f088c85322065722__f006`) normal dynamic camera parity (`--run-gpu`).
-  2. `toytrain` 3-way ablation (`freeze_raw` / `spec_baseline` / `current_unified`) with
-     Codex `v39_rail/measure.py` LK optical-flow landmark tracking (`trees`, `roof`, `guardrail`)
-     and pixel-level protection/disocclusion invariance checks.
-  3. `die360` multi-view frozen RGB-D showcase comparison (`view0..48` nearest-3 ref vs `view0` finish).
-  4. `v37_kneeboard` Spec-Baseline vs Current-Unified (`+foreground_ray_stabilization`) A/B comparison.
-
-Supports `--cpu-ab` (runs locally or on CPU using decoded model outputs + C++17 mesh rasterizer)
-and `--run-gpu` (runs full SP=2 GPU inference via unified `spatialwm.generation.generate_video`).
+Run with --cpu-ab. Toytrain uses paired Lucas-Kanade landmark tracking from
+v39_rail/measure.py. The other cases check foreground stabilization and
+multi-view coverage. Endpoint blending appears only in preview strips.
+Use run_spec_gpu_acceptance.py for fresh inference and reference comparisons.
 """
 
 from __future__ import annotations
@@ -22,7 +16,6 @@ import json
 import math
 import os
 import subprocess
-import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -307,7 +300,18 @@ def measure_toytrain_landmarks(
     return report
 
 
-def score_basic(frames: np.ndarray, anchor_rgb: np.ndarray, depth_m: np.ndarray, K_norm: np.ndarray, poses_c2w: np.ndarray, protect_mask: np.ndarray | None) -> dict[str, float]:
+def score_basic(
+    frames: np.ndarray,
+    anchor_rgb: np.ndarray,
+    depth_m: np.ndarray,
+    K_norm: np.ndarray,
+    poses_c2w: np.ndarray,
+    protect_mask: np.ndarray | None,
+    *,
+    postprocessed: bool = False,
+) -> dict[str, float | None]:
+    if len(frames) != 158 or len(poses_c2w) != len(frames):
+        raise ValueError("Expected 158 source frames and matching camera poses")
     h, w = anchor_rgb.shape[:2]
     z = np.where(np.isfinite(depth_m) & (depth_m > 0), depth_m, 0.0).astype(np.float32)
     K_px = K_norm * np.array([w, h, 1.0], dtype=np.float64)[:, None]
@@ -316,9 +320,12 @@ def score_basic(frames: np.ndarray, anchor_rgb: np.ndarray, depth_m: np.ndarray,
     if protect_mask is not None:
         p = np.where(protect_mask > 0, 255, 0).astype(np.uint8)
         prot_ren = MeshRenderer(np.repeat(p[:, :, None], 3, axis=2), z, K_px)
-    ret_mae = float(np.mean(np.abs(frames[0].astype(np.float32) - frames[-1].astype(np.float32))))
-    mse = float(np.mean((frames[0].astype(np.float32) - frames[-1].astype(np.float32)) ** 2))
-    ret_psnr = float(10.0 * math.log10((255.0 ** 2) / max(mse, 1e-12)))
+    ret_mae = ret_psnr = None
+    if not postprocessed:
+        diff = frames[0].astype(np.float32) - frames[-1].astype(np.float32)
+        ret_mae = round(float(np.mean(np.abs(diff))), 3)
+        mse = float(np.mean(diff ** 2))
+        ret_psnr = round(10.0 * math.log10((255.0 ** 2) / max(mse, 1e-12)), 2)
     bg_maes = []
     for fi in (20, 39, 58, 78, 98, 117, 138):
         proj, seen = ren.project(poses_c2w[fi])
@@ -328,7 +335,9 @@ def score_basic(frames: np.ndarray, anchor_rgb: np.ndarray, depth_m: np.ndarray,
             sup &= pm[..., 0] < 32
         if sup.any():
             bg_maes.append(float(np.abs(frames[fi].astype(np.float32) - proj.astype(np.float32))[sup].mean()))
-    return {"return_mae": round(ret_mae, 3), "return_psnr": round(ret_psnr, 2), "bg_reproj_mae": round(float(np.mean(bg_maes)), 3)}
+    if not bg_maes:
+        raise ValueError("No valid reprojection support for this clip")
+    return {"return_mae": ret_mae, "return_psnr": ret_psnr, "bg_reproj_mae": round(float(np.mean(bg_maes)), 3)}
 
 
 def save_ab_strip(out_path: Path, title: str, rows: list[tuple[str, np.ndarray]], cols: list[int], crop: tuple[int, int, int, int] | None = None) -> None:
@@ -357,7 +366,14 @@ def run_cpu_ab(spec_dir: Path | None = None, out_dir: Path | None = None) -> Non
     root_data = spec_dir or DATA_ROOT
     out_viz = out_dir or (REPO_ROOT / "outputs/spec_ab")
     out_viz.mkdir(parents=True, exist_ok=True)
-    results: dict[str, Any] = {}
+    results: dict[str, Any] = {
+        "protocol": {
+            "source": "Decoded archived MP4 clips, not a fresh rollout",
+            "endpoint_metrics": "First and last frames of the input clip only",
+            "postprocessed": "Compositing diagnostics, not model output metrics",
+            "endpoint_blend": "Preview only, excluded from all scores and landmark tracking",
+        }
+    }
 
     # 1. Toytrain 3-way A/B
     tt_dir = root_data / "toytrain"
@@ -370,51 +386,43 @@ def run_cpu_ab(spec_dir: Path | None = None, out_dir: Path | None = None) -> Non
     h, w = tt_anc.shape[:2]
     tt_Kpx = tt_K * np.array([w, h, 1.0], dtype=np.float64)[:, None]
 
-    codex_raw_all = read_video_rgb(tt_dir / "native.mp4")
-    codex_raw = codex_raw_all[27 : 27 + 158] if len(codex_raw_all) == 212 else codex_raw_all[:158]
-    codex_spec, codex_spec_st = apply_visible_surface(codex_raw, tt_anc, tt_dep, tt_K, tt_poses, protect_mask=tt_prot)
-    codex_curr = align_endpoint_return(codex_spec, tt_anc, blend_frames=6)
-
-    merged_raw = read_video_rgb(tt_dir / "model_output.mp4")
-    merged_spec, merged_spec_st = apply_visible_surface(merged_raw, tt_anc, tt_dep, tt_K, tt_poses, protect_mask=tt_prot)
+    for result_key, filename in (
+        ("toytrain_native_reference", "native.mp4"),
+        ("toytrain_merged_unified", "model_output.mp4"),
+    ):
+        source = read_video_rgb(tt_dir / filename)
+        start = 27 if filename == "native.mp4" and len(source) == 212 else 0
+        raw = source[start : start + 158]
+        if len(raw) != 158:
+            raise ValueError(f"{filename}: expected a 158-frame orbit")
+        surface, stats = apply_visible_surface(raw, tt_anc, tt_dep, tt_K, tt_poses, protect_mask=tt_prot)
+        results[result_key] = {
+            "source": f"toytrain/{filename}",
+            "start_frame": start,
+            "landmarks": measure_toytrain_landmarks(
+                {"source": raw, "postprocessed": surface}, tt_anc, tt_dep, tt_Kpx, tt_poses,
+            ),
+            "scores": {
+                "source": score_basic(raw, tt_anc, tt_dep, tt_K, tt_poses, tt_prot),
+                "postprocessed": score_basic(surface, tt_anc, tt_dep, tt_K, tt_poses, tt_prot, postprocessed=True),
+            },
+            "surface_stats": stats,
+        }
+        if filename == "model_output.mp4":
+            merged_raw, merged_spec = raw, surface
     merged_curr = align_endpoint_return(merged_spec, tt_anc, blend_frames=6)
-
-    results["toytrain_codex_native"] = {
-        "landmarks": measure_toytrain_landmarks(
-            {"freeze_raw": codex_raw, "spec_baseline": codex_spec, "current_unified": codex_curr},
-            tt_anc, tt_dep, tt_Kpx, tt_poses,
-        ),
-        "scores": {
-            "freeze_raw": score_basic(codex_raw, tt_anc, tt_dep, tt_K, tt_poses, tt_prot),
-            "spec_baseline": score_basic(codex_spec, tt_anc, tt_dep, tt_K, tt_poses, tt_prot),
-            "current_unified": score_basic(codex_curr, tt_anc, tt_dep, tt_K, tt_poses, tt_prot),
-        },
-        "surface_stats": codex_spec_st,
-    }
-    results["toytrain_merged_unified"] = {
-        "landmarks": measure_toytrain_landmarks(
-            {"freeze_raw": merged_raw, "spec_baseline": merged_spec, "current_unified": merged_curr},
-            tt_anc, tt_dep, tt_Kpx, tt_poses,
-        ),
-        "scores": {
-            "freeze_raw": score_basic(merged_raw, tt_anc, tt_dep, tt_K, tt_poses, tt_prot),
-            "spec_baseline": score_basic(merged_spec, tt_anc, tt_dep, tt_K, tt_poses, tt_prot),
-            "current_unified": score_basic(merged_curr, tt_anc, tt_dep, tt_K, tt_poses, tt_prot),
-        },
-        "surface_stats": merged_spec_st,
-    }
     save_ab_strip(
         out_viz / "toytrain_ab.png",
-        "Toytrain A/B | Spec-Baseline vs Current-Unified (Merged Stage2+Memory 33B)",
+        "Toytrain | Decoded model output, surface composite and aligned preview",
         [
-            ("1. Freeze Raw\n(BULLET_VISIBLE_SURFACE=0)", merged_raw),
-            ("2. Spec Baseline\n(VisibleSurface + protect)", merged_spec),
-            ("3. Current Unified\n(+6f Endpoint Return)", merged_curr),
+            ("1. Decoded source", merged_raw),
+            ("2. Postprocessed\n(surface + protection)", merged_spec),
+            ("3. Aligned preview\n(not scored)", merged_curr),
         ],
         [0, 39, 78, 117, 157],
     )
 
-    # 2. v37_kneeboard A/B (Spec-Baseline without stabilize_board vs Current Unified with stabilize_board)
+    # 2. Foreground stabilization after visible-surface compositing.
     kb_bt = root_data / "kneeboard"
     kb_anc = np.asarray(Image.open(kb_bt / "anchor.png").convert("RGB"))
     kb_K = np.load(kb_bt / "K.npy")
@@ -426,20 +434,23 @@ def run_cpu_ab(spec_dir: Path | None = None, out_dir: Path | None = None) -> Non
 
     kb_spec, kb_spec_st = apply_visible_surface(kb_raw, kb_anc, kb_dep, kb_K, kb_poses, protect_mask=None, subject_box=None)
     kb_curr = apply_kneeboard_fg_ray_stabilization(kb_spec, kb_anc, kb_dep, kb_K, kb_poses)
-    kb_curr = align_endpoint_return(kb_curr, kb_anc, blend_frames=6)
 
     results["v37_kneeboard_ab"] = {
-        "spec_baseline": score_basic(kb_spec, kb_anc, kb_dep, kb_K, kb_poses, None),
-        "current_unified": score_basic(kb_curr, kb_anc, kb_dep, kb_K, kb_poses, None),
+        "source": "kneeboard/model_output.mp4",
+        "scores": {
+            "source": score_basic(kb_raw, kb_anc, kb_dep, kb_K, kb_poses, None),
+            "postprocessed": score_basic(kb_spec, kb_anc, kb_dep, kb_K, kb_poses, None, postprocessed=True),
+            "postprocessed_stabilized": score_basic(kb_curr, kb_anc, kb_dep, kb_K, kb_poses, None, postprocessed=True),
+        },
         "surface_stats": kb_spec_st,
     }
     save_ab_strip(
         out_viz / "kneeboard_ab_zoom.png",
-        "v37_kneeboard Zoomed Crop | Spec-Baseline (double board) vs Current-Unified (ray-stabilized)",
+        "Kneeboard crop | Decoded model output and two postprocessing variants",
         [
-            ("1. Freeze Raw\n(No VisibleSurface)", kb_raw),
-            ("2. Spec Baseline\n(VisibleSurface only)", kb_spec),
-            ("3. Current Unified\n(+RayStabilize +Return)", kb_curr),
+            ("1. Decoded source", kb_raw),
+            ("2. Postprocessed\n(surface only)", kb_spec),
+            ("3. Postprocessed\n(+ray stabilization)", kb_curr),
         ],
         [18, 28, 39, 132],
         crop=(590, 60, 1120, 460),
@@ -455,10 +466,9 @@ def run_cpu_ab(spec_dir: Path | None = None, out_dir: Path | None = None) -> Non
     v0_rgb = np.asarray(Image.open(d_in / "view0.png").convert("RGB"))
     v0_dep = v0["depth"]
     d_rel = np.linalg.inv(v0["pose"]) @ d_path
-    d_rel[[0, -1]] = np.eye(4)
 
-    # Also compute single-view vs multi-view reference coverage across all 49 views
-    K_px = d_K * np.array([1344, 768, 1.0], dtype=np.float64)[:, None]
+    # Compute reference coverage from the supplied poses, including the endpoints.
+    K_px = d_K * np.array([v0_rgb.shape[1], v0_rgb.shape[0], 1.0], dtype=np.float64)[:, None]
     refs, wposes = [], []
     for j in range(d_n):
         pk = np.load(d_in / f"view{j}.npz")
@@ -466,14 +476,9 @@ def run_cpu_ab(spec_dir: Path | None = None, out_dir: Path | None = None) -> Non
         wposes.append(pk["pose"])
     w2ref = np.linalg.inv(wposes)
     centers = np.asarray(wposes)[:, :3, 3]
-    mv_warped = np.empty((158, 768, 1344, 3), dtype=np.uint8)
+    mv_warped = np.empty((158, *v0_rgb.shape), dtype=np.uint8)
     sv_cov, mv_cov = [], []
     for i, pose in enumerate(d_path):
-        if i in (0, 157):
-            mv_warped[i] = v0_rgb
-            mv_cov.append(float((v0_dep > 0).mean()))
-            sv_cov.append(float((v0_dep > 0).mean()))
-            continue
         _, sv_m = refs[0].project(w2ref[0] @ pose)
         sv_cov.append(float(sv_m.astype(bool).mean()))
         dists = np.linalg.norm(centers - pose[:3, 3], axis=1)
@@ -490,36 +495,36 @@ def run_cpu_ab(spec_dir: Path | None = None, out_dir: Path | None = None) -> Non
 
     d_raw = read_video_rgb(d_nat)
     d_spec, d_spec_st = apply_visible_surface(d_raw, v0_rgb, v0_dep, d_K, d_rel, protect_mask=None, subject_box=None)
-    d_curr = align_endpoint_return(d_spec, v0_rgb, blend_frames=6)
 
     results["die360_ab"] = {
+        "source": "die360/generated.mp4",
         "multiview_ref_views": d_n,
         "single_view_mean_coverage": round(float(np.mean(sv_cov)), 4),
         "single_view_min_coverage": round(float(np.min(sv_cov)), 4),
         "multiview_mean_coverage": round(float(np.mean(mv_cov)), 4),
         "multiview_min_coverage": round(float(np.min(mv_cov)), 4),
         "scores": {
-            "freeze_raw": score_basic(d_raw, v0_rgb, v0_dep, d_K, d_rel, None),
-            "spec_baseline": score_basic(d_spec, v0_rgb, v0_dep, d_K, d_rel, None),
-            "current_unified": score_basic(d_curr, v0_rgb, v0_dep, d_K, d_rel, None),
+            "source": score_basic(d_raw, v0_rgb, v0_dep, d_K, d_rel, None),
+            "postprocessed": score_basic(d_spec, v0_rgb, v0_dep, d_K, d_rel, None, postprocessed=True),
         },
         "surface_stats": d_spec_st,
     }
+    d_curr = align_endpoint_return(d_spec, v0_rgb, blend_frames=6)
     save_ab_strip(
         out_viz / "die360_ab.png",
-        "die360 360-Orbit Showcase | Multi-view Ref vs Raw vs Spec-Baseline vs Current-Unified",
+        "Die orbit | Multi-view reference, decoded source, surface composite and aligned preview",
         [
-            ("0. Multi-View Ref\n(49 views nearest-3)", mv_warped),
-            ("1. Freeze Raw\n(BULLET_VISIBLE_SURFACE=0)", d_raw),
-            ("2. Spec Baseline\n(view0 VisibleSurface)", d_spec),
-            ("3. Current Unified\n(+6f Endpoint Return)", d_curr),
+            (f"0. Multi-view reference\n({d_n} views, nearest 3)", mv_warped),
+            ("1. Decoded source", d_raw),
+            ("2. Postprocessed\n(view 0 surface)", d_spec),
+            ("3. Aligned preview\n(not scored)", d_curr),
         ],
         [0, 39, 78, 117, 157],
     )
 
     out_json = out_viz / "bullet_time_spec_ab.json"
-    out_json.write_text(json.dumps(results, indent=2) + "\n")
-    print(json.dumps(results, indent=2))
+    out_json.write_text(json.dumps(results, indent=2, allow_nan=False) + "\n")
+    print(json.dumps(results, indent=2, allow_nan=False))
 
 
 def main() -> None:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Precompute four-step shared-DiT geometry maps for CoGT (run with transformers==5.12.1)."""
+"""Precompute four-step fields and normals plus one-step depth for CoGT (run with transformers==5.12.1)."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
+from scripts.camera_views import add_camera_protocol_argument, iter_camera_images
 from spatialwm.cogt import default_cache_dir, generate_map_cache
 from spatialwm.config import ensure_runtime_paths, resolve_release_paths
 
@@ -32,6 +33,7 @@ def main() -> None:
     ap.add_argument("--images-json", type=Path, default=None, help="JSON list of input image paths")
     ap.add_argument("--rank", type=int, default=-1)
     ap.add_argument("--world", type=int, default=-1)
+    add_camera_protocol_argument(ap)
     args = ap.parse_args()
 
     import torch
@@ -41,6 +43,8 @@ def main() -> None:
     rank = args.rank if args.rank >= 0 else int(os.environ.get("RANK", "0"))
     world = args.world if args.world > 0 else int(os.environ.get("WORLD_SIZE", "1"))
     local_rank = int(os.environ.get("LOCAL_RANK", "0"))
+    if not 0 <= rank < world:
+        ap.error("Expected 0 <= rank < world")
     torch.cuda.set_device(local_rank)
     device = torch.device("cuda", local_rank)
     cache_dir = default_cache_dir(paths, args.cache_dir)
@@ -72,8 +76,6 @@ def main() -> None:
             yield from iter_vqa_cogt_images(benches, args.data_root, args.vsi_frames, rank, world)
         else:
             from cogt_paper_eval import load_truth
-            from spatialwm_state.understanding.benchmarks import SQUARE
-            from spatialwm_state.understanding.puffin import to_bucket
 
             names = (args.benches or "megadepth2k,tartanair,lamar2k").split(",")
             for name in names:
@@ -83,14 +85,15 @@ def main() -> None:
                 rows = load_truth(args.data_root, name, False)
                 if args.limit is not None:
                     rows = rows[:args.limit]
-                for row in rows[rank::world]:
-                    with Image.open(args.data_root / name / "images" / row["fname"]) as src:
-                        rgb = src.convert("RGB")
-                    yield to_bucket(rgb, SQUARE)[0]
-                    yield to_bucket(rgb, None)[0]
+                yield from iter_camera_images(
+                    args.data_root / name / "images", rows[rank::world], args.camera_protocol
+                )
 
     count = generate_map_cache(images(), cache_dir, paths, device=device)
-    print(f"COGT_MAPS_DONE generated={count} cache={cache_dir}", flush=True)
+    protocol = ""
+    if args.task == "camera" and args.images is None and args.images_json is None:
+        protocol = f" camera_protocol={args.camera_protocol}"
+    print(f"COGT_MAPS_DONE generated={count} cache={cache_dir}{protocol}", flush=True)
 
 
 if __name__ == "__main__":

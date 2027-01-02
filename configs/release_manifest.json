@@ -1,11 +1,12 @@
 {
   "release_name": "spatialwm_v1_20261206",
   "architecture": {
-    "backbone": "H3-33B (pure LoRA-free BF16, 33B)",
+    "backbone": "H3-33B BF16 with Stage 2 and Memory adapters merged. Geometry adapters remain separate.",
     "vae": "H3-33B-VAE (24x temporal-spatial VAE)",
     "understanding_branch": "Qwen3-VL + fused layers 50..63 / DINOv3 / DA3 + routed layers 0..49 & vision LoRA (rank=64)",
     "geometry_branch": "50-block routed DenseStream LoRA (rank=64, alpha=64.0, 605 BF16 tensors, 333,311,744 params)",
-    "isolation_guarantee": "Geometry LoRAs remain in DenseStream geometry_route() slots and are NEVER merged into the frozen 33B DiT; generation_route() has max_abs_diff == 0.0."
+    "isolation_guarantee": "Gate 2 checks that activating each geometry adapter leaves the generation-route output bit-identical on the test input.",
+    "cogt": "DINOv3 and DA3 feed SGF. Generated maps enter a separate memory read at layer indices 52, 56, 60 and 63."
   },
   "weights": {
     "backbone_dir": "backbone/H3-33B",
@@ -57,11 +58,13 @@
   "environment_contract": {
     "generation_and_layer50": {
       "transformers_version": "5.12.1",
-      "rule": "Extract Layer-50 conditioning prefixes with experts_disabled() under transformers==5.12.1."
+      "rule": "Extract Layer-50 conditioning prefixes with experts_disabled() under transformers==5.12.1.",
+      "diffusers_version": "0.44.0"
     },
     "understanding_and_vfov": {
       "transformers_version": "4.57.5",
-      "rule": "Run CoGT / vFoV / spatial QA via load_merged_understanding() under transformers==4.57.5."
+      "rule": "Use the understanding environment for camera and spatial reasoning. Generate geometry caches in the generation environment.",
+      "diffusers_version": "0.36.0"
     }
   },
   "benchmarks": {

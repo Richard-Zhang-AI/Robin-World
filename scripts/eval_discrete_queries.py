@@ -3,6 +3,7 @@
 
 Evaluates merged `H3-33B` + `imago_understanding_final_merged.pt`
 + `world/{predictor,bridges,pc_bridge}.pt` with four denoising steps per query by default.
+Uses up to the indicated number of validation scenes in each store, without training data.
   - RealEstate10K (`re10k`, 24 scenes x 3 discrete frames = 72 queries)
   - Puffin-Traj (`puffin_traj`, 24 scenes x 3 discrete frames = 72 queries)
   - WorldModelBench (`worldmodelbench`, 16 cases x 4 discrete frames = 64 queries)
@@ -13,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import gc
-import hashlib
 import json
 import math
 import sys
@@ -25,11 +25,11 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from PIL import Image, ImageDraw
-from safetensors.torch import load_file
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
+from scripts.eval_world_controls import _select_store_rows, _verify_sample_ids
 from spatialwm.config import ensure_runtime_paths, resolve_release_paths
 from spatialwm.discrete import SpatialWMDiscreteWorld
 from spatialwm.understanding import encode_layer50_prefix, load_qwen_for_generation
@@ -62,18 +62,19 @@ def to_pil(tensor: torch.Tensor) -> Image.Image:
     return Image.fromarray(arr)
 
 
+QUERY_PROTOCOL = (
+    ("re10k", 24, (51, 102, 153), 4),
+    ("puffin_traj", 24, (51, 102, 153), 4),
+    ("worldmodelbench", 16, (51, 102, 128, 153), 4),
+)
+
+
 def select_tasks(data_root: Path) -> list[dict[str, Any]]:
     stores = data_root / "world_stores" if (data_root / "world_stores").is_dir() else data_root
     tasks: list[dict[str, Any]] = []
-    for domain, n_take, frames, steps in (
-        ("re10k", 24, (51, 102, 153), 4),
-        ("puffin_traj", 24, (51, 102, 153), 4),
-        ("worldmodelbench", 16, (51, 102, 128, 153), 4),
-    ):
+    for domain, n_take, frames, steps in QUERY_PROTOCOL:
         st = stores / domain
-        rows = [json.loads(l) for l in (st / "index.jsonl").read_text().splitlines() if l.strip()]
-        rows = sorted(rows, key=lambda r: (0 if r.get("split") == "val" else 1, hashlib.sha256(r["sample_id"].encode()).digest()))
-        for r in rows[:n_take]:
+        for r in _select_store_rows(st, n_take, hash_order=True):
             tasks.append({"domain": domain, "store": str(st), "row": r, "frames": list(frames), "steps": steps})
     return tasks
 
@@ -119,18 +120,30 @@ def save_sheet(
     canvas.save(out_path, quality=94)
 
 
-def aggregate(out_dir: Path, world: int, report_out: Path) -> None:
+def aggregate(out_dir: Path, world: int, report_out: Path, *, data_root: Path | None = None) -> None:
     files = [out_dir / f"r{r:02d}.jsonl" for r in range(world)]
     missing = [p.name for p in files if not p.is_file()]
-    assert not missing, f"Missing discrete shards: {missing}"
+    if missing:
+        raise ValueError(f"Missing discrete shards: {missing}")
     rows = [json.loads(l) for p in files for l in p.read_text().splitlines() if l.strip()]
     by_dom: dict[str, list[dict[str, Any]]] = {}
     for r in rows:
         by_dom.setdefault(r["domain"], []).append(r)
 
-    summary = {"total_scenes": len(rows), "domains": {}}
-    for dom, drows in sorted(by_dom.items()):
+    if set(by_dom) != {domain for domain, *_ in QUERY_PROTOCOL}:
+        raise ValueError("Expected results for every validation store")
+    expected = select_tasks(data_root) if data_root is not None else None
+    summary = {"total_scenes": len(rows), "split": "val", "domains": {}}
+    for dom, requested, frames, _ in QUERY_PROTOCOL:
+        drows = by_dom[dom]
+        if expected is not None:
+            _verify_sample_ids(drows, [t["row"] for t in expected if t["domain"] == dom], dom)
+        elif any(r.get("split") != "val" for r in drows) or len({r["sample_id"] for r in drows}) != len(drows):
+            raise ValueError(f"{dom}: need unique validation results or a validation index")
+        if len({r["steps"] for r in drows}) != 1 or any(tuple(q["frame"] for q in r["per_frame"]) != frames for r in drows):
+            raise ValueError(f"{dom}: inconsistent steps or missing query frames")
         entry = {
+            "requested_scenes": requested,
             "n_scenes": len(drows),
             "n_queries": sum(len(x["per_frame"]) for x in drows),
             "steps": drows[0]["steps"],
@@ -162,19 +175,26 @@ def main() -> None:
     ap.add_argument("--aggregate", action="store_true")
     args = ap.parse_args()
 
+    if args.world < 1 or not 0 <= args.rank < args.world:
+        ap.error("require --world > 0 and 0 <= --rank < --world")
     paths = resolve_release_paths(release_root=args.release_root, data_root=args.data_root)
     ensure_runtime_paths()
     out_dir = args.out or (paths.release_root / "reports/discrete_eval")
+    data_root = paths.data_root or (paths.release_root / "data")
     if args.aggregate:
-        aggregate(out_dir, args.world, args.report_out or (paths.release_root / "reports/discrete_queries_summary.json"))
+        stores = data_root / "world_stores" if (data_root / "world_stores").is_dir() else data_root
+        has_indices = any((stores / domain / "index.jsonl").exists() for domain, *_ in QUERY_PROTOCOL)
+        aggregate(out_dir, args.world, args.report_out or (paths.release_root / "reports/discrete_queries_summary.json"),
+                  data_root=data_root if has_indices or args.data_root else None)
         return
 
-    data_root = paths.data_root or (paths.release_root / "data")
     tasks = select_tasks(data_root)[args.rank :: args.world]
     if args.steps_override > 0:
         for tk in tasks:
             tk["steps"] = int(args.steps_override)
     if not tasks:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / f"r{args.rank:02d}.jsonl").write_text("")
         return
 
     device = torch.device("cuda:0")
@@ -232,6 +252,7 @@ def main() -> None:
             per_f.append({"frame": f, "psnr": round(p, 3), "ssim": round(s, 4)})
         rec = {
             "domain": dom,
+            "split": "val",
             "sample_id": sid,
             "steps": tk["steps"],
             "query_sec": query_sec,

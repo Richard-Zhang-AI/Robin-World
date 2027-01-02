@@ -19,6 +19,8 @@ FUNCTIONS = {"_extract_answer_letter", "cv_bench_process_results", "cv_bench_agg
 def load_official(directory):
     directory = Path(directory)
     receipt = json.loads((directory / "source.json").read_text())
+    if not {"utils.py", "mcq_extract.py"} <= receipt["files"].keys():
+        raise ValueError("CV-Bench requires checksums for utils.py and mcq_extract.py")
     if any(digest(directory / name) != info["sha256"] for name, info in receipt["files"].items()):
         raise ValueError("Pinned CV-Bench official scoring bytes changed")
     name = "imago_pinned_cv_mcq"
@@ -28,11 +30,20 @@ def load_official(directory):
     spec.loader.exec_module(module)
     tree = ast.parse((directory / "utils.py").read_text())
     nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in FUNCTIONS]
-    if {node.name for node in nodes} != FUNCTIONS:
+    # Recent lmms-eval versions merged the source-balanced reducer into
+    # cv_bench_aggregate_results and added a module-level fallback regex.
+    if {node.name for node in nodes} not in (FUNCTIONS, FUNCTIONS - {"cv_bench_default_aggregate_results"}):
         raise RuntimeError("Pinned CV-Bench scorer no longer exposes the expected functions")
+    nodes = [node for node in tree.body if node in nodes or (
+        isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "_LEADING_LABEL" for t in node.targets
+        )
+    )]
     namespace = dict(re=re, defaultdict=defaultdict, Any=Any, Dict=Dict, List=List, Optional=Optional,
                      extract_final_mcq_answer=module.extract_final_mcq_answer)
     exec(compile(ast.Module(body=nodes, type_ignores=[]), str(directory / "utils.py"), "exec"), namespace)
+    if any(namespace["_extract_answer_letter"](label) != label for label in "ABCDEF"):
+        raise RuntimeError("CV-Bench requires an answer extractor supporting options A through F")
     return namespace
 
 
@@ -61,8 +72,10 @@ def summarize(namespace, records):
         grouped[row["source"]].append(float(row["is_correct"]))
     accuracy = {name: sum(values) / len(values) for name, values in grouped.items()}
     complete = set(accuracy) == {"ADE20K", "COCO", "Omni3D"}
+    aggregate = namespace.get("cv_bench_default_aggregate_results", namespace["cv_bench_aggregate_results"])
+    micro = sum(float(row["is_correct"]) for row in records) / len(records)
     return dict(n=len(records), official_source_balanced_pct=(
-        100*namespace["cv_bench_default_aggregate_results"](records) if complete else None
-    ), micro_pct=100*namespace["cv_bench_aggregate_results"](records), complete_sources=complete,
+        100*aggregate(records) if complete else None
+    ), micro_pct=100*micro, complete_sources=complete,
                 source_accuracy_pct={name:100*value for name,value in accuracy.items()},
                 formula="0.5*((ADE20K+COCO)/2+Omni3D)")

@@ -12,3 +12,6 @@ reports/gate*_eval/
 reports/logs_gate*/
 visualizations/
 dashboard/assets/
+.venv-generation/
+.venv-understanding/
+weights/

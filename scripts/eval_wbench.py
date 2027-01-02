@@ -46,7 +46,7 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
 
-    os.environ.setdefault("SPATIALWM_H3_ATTENTION", "flash")
+    os.environ.setdefault("SPATIALWM_H3_ATTENTION", "cudnn")
     paths = resolve_release_paths(release_root=args.release_root)
     ensure_runtime_paths()
 

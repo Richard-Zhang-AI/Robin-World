@@ -16,6 +16,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 import imageio.v2 as imageio
 import numpy as np
@@ -46,6 +47,22 @@ BULLET_CAPTION = (
 )
 
 
+# Only decoded rollouts have independent endpoints. The preview pins both to the anchor.
+METRIC_PROTOCOL = "pilot-unblended-v2"
+ARM_DESCRIPTIONS = {
+    "stock": "Decoded stock rollout",
+    "freeze_raw": "Decoded freeze-observed rollout (model_output.mp4)",
+    "freeze_final": "Postprocessed, before endpoint blending. Reprojection is a compositing diagnostic only.",
+}
+
+
+def _finished(path: Path, seed: int) -> bool:
+    if not path.is_file():
+        return False
+    record = json.loads(path.read_text())
+    return record.get("protocol") == METRIC_PROTOCOL and record.get("seed") == seed
+
+
 def discover_cases(data_root: Path) -> list[tuple[str, Path]]:
     base = data_root / "bullet_time_pilot"
     if not base.is_dir():
@@ -74,14 +91,20 @@ def score_video(
     K_norm: np.ndarray,
     poses_c2w: np.ndarray,
     subject_box: tuple[int, int, int, int] | None,
-) -> dict[str, float]:
+    *,
+    postprocessed: bool = False,
+) -> dict[str, float | None]:
+    if len(frames) != 158 or len(poses_c2w) != len(frames):
+        raise ValueError("Expected 158 pilot frames and matching camera poses")
     h, w = anchor_rgb.shape[:2]
     z = np.where(np.isfinite(depth_m) & (depth_m > 0), depth_m, 0.0).astype(np.float32)
     K_px = K_norm * np.array([w, h, 1.0], dtype=np.float64)[:, None]
     renderer = TriangleSurfaceRenderer(anchor_rgb, z, K_px)
 
-    ret_mae = float(np.mean(np.abs(frames[0].astype(np.float32) - frames[-1].astype(np.float32))))
-    ret_psnr = frame_psnr(frames[0], frames[-1])
+    ret_mae = ret_psnr = None
+    if not postprocessed:
+        ret_mae = round(float(np.mean(np.abs(frames[0].astype(np.float32) - frames[-1].astype(np.float32)))), 3)
+        ret_psnr = round(frame_psnr(frames[0], frames[-1]), 2)
 
     sample_idx = [20, 39, 58, 78, 98, 117, 138]
     bg_maes = []
@@ -101,10 +124,12 @@ def score_video(
         if support.any():
             diff = np.abs(frames[fi].astype(np.float32) - proj.astype(np.float32))[support]
             bg_maes.append(float(diff.mean()))
+    if not bg_maes:
+        raise ValueError("No valid reprojection support for this case")
     return {
-        "return_mae": round(ret_mae, 3),
-        "return_psnr": round(ret_psnr, 2),
-        "bg_reproj_mae": round(float(np.mean(bg_maes)) if bg_maes else 0.0, 3),
+        "return_mae": ret_mae,
+        "return_psnr": ret_psnr,
+        "bg_reproj_mae": round(float(np.mean(bg_maes)), 3),
     }
 
 
@@ -115,7 +140,7 @@ def make_contact_sheet(
     stock_frames: np.ndarray,
     raw_frames: np.ndarray,
     final_frames: np.ndarray,
-    metrics: dict[str, dict[str, float]],
+    metrics: dict[str, Any],
 ) -> None:
     cols = [0, 39, 78, 117, 157]
     tw, th = 320, 183
@@ -129,15 +154,15 @@ def make_contact_sheet(
     st, rw, fn = metrics["stock"], metrics["freeze_raw"], metrics["freeze_final"]
     title = (
         f"SpatialWM Merged Bullet-Time | {case_name} | "
-        f"Return MAE: {st['return_mae']:.2f}->{fn['return_mae']:.2f} | "
-        f"BG Reproj MAE: {st['bg_reproj_mae']:.2f} -> {rw['bg_reproj_mae']:.2f} (raw) -> {fn['bg_reproj_mae']:.2f} (final)"
+        f"Return MAE (stock vs raw): {st['return_mae']:.2f} vs {rw['return_mae']:.2f} | "
+        f"BG Reproj MAE: {st['bg_reproj_mae']:.2f} -> {rw['bg_reproj_mae']:.2f} (raw) -> {fn['bg_reproj_mae']:.2f} (postprocessed)"
     )
     draw.text((12, 11), title, fill=(235, 240, 248))
     rows = [
         ("Projected Anchor\n(3D Depth Warp)", warped),
         ("Stock 33B\n(No Freeze Readout)", stock_frames),
         ("Bullet-Time Raw\n(ObservedSurface)", raw_frames),
-        ("Bullet-Time Final\n(+VisibleSurface)", final_frames),
+        ("Postprocessed preview\n(endpoints aligned)", final_frames),
     ]
     for r_idx, (r_label, arr) in enumerate(rows):
         y = header_h + r_idx * (th + pad)
@@ -151,18 +176,24 @@ def make_contact_sheet(
     canvas.save(out_path, quality=94)
 
 
-def aggregate(out_dir: Path, n_cases: int, report_out: Path) -> None:
+def aggregate(out_dir: Path, n_cases: int, report_out: Path, *, case_names: set[str] | None = None) -> None:
     files = sorted((out_dir / "cases").glob("*/metrics.json"))
-    assert len(files) == n_cases, f"Expected {n_cases} cases, found {len(files)}"
+    if not n_cases or len(files) != n_cases:
+        raise ValueError(f"Expected {n_cases} nonempty pilot cases, found {len(files)}")
     rows = [json.loads(p.read_text()) for p in files]
-    summary = {"n_cases": len(rows), "cases": rows, "mean": {}}
-    for arm in ("stock", "freeze_raw", "freeze_final"):
+    if case_names is not None and {row["case"] for row in rows} != case_names:
+        raise ValueError("Case IDs do not match the selected pilot cases")
+    if any(r.get("protocol") != METRIC_PROTOCOL for r in rows) or len({r["seed"] for r in rows}) != 1:
+        raise ValueError("Legacy or mixed pilot reports. Regenerate the cases using one seed.")
+    summary = {"protocol": METRIC_PROTOCOL, "arms": ARM_DESCRIPTIONS, "n_cases": len(rows), "cases": rows, "mean": {}}
+    for arm in ARM_DESCRIPTIONS:
         summary["mean"][arm] = {
-            k: round(float(np.mean([r[arm][k] for r in rows])), 3)
+            k: None if arm == "freeze_final" and k.startswith("return_")
+            else round(float(np.mean([r[arm][k] for r in rows])), 3)
             for k in ("return_mae", "return_psnr", "bg_reproj_mae")
         }
     report_out.parent.mkdir(parents=True, exist_ok=True)
-    report_out.write_text(json.dumps(summary, indent=2) + "\n")
+    report_out.write_text(json.dumps(summary, indent=2, allow_nan=False) + "\n")
     print(json.dumps(summary["mean"], indent=2), flush=True)
     print(f"BULLET-TIME REPORT -> {report_out}", flush=True)
 
@@ -179,13 +210,16 @@ def main() -> None:
     ap.add_argument("--aggregate", action="store_true")
     args = ap.parse_args()
 
-    os.environ.setdefault("SPATIALWM_H3_ATTENTION", "flash")
+    os.environ.setdefault("SPATIALWM_H3_ATTENTION", "cudnn")
     paths = resolve_release_paths(release_root=args.release_root, data_root=args.data_root)
     ensure_runtime_paths()
     out_dir = args.out or (paths.release_root / "reports/bullet_time_eval")
     cases = discover_cases(paths.data_root or paths.release_root)
+    if not cases:
+        ap.error("No bullet-time pilot cases found under the data root")
     if args.aggregate:
-        aggregate(out_dir, len(cases), paths.release_root / "reports/bullet_time_summary.json")
+        aggregate(out_dir, len(cases), paths.release_root / "reports/bullet_time_summary.json",
+                  case_names={name for name, _ in cases})
         return
 
     my_cases = cases[args.worker_rank :: args.worker_world]
@@ -242,7 +276,7 @@ def main() -> None:
         vae_tmp.eval().requires_grad_(False)
         for name, cdir in my_cases:
             c_out = out_dir / "cases" / name
-            if (c_out / "metrics.json").is_file():
+            if _finished(c_out / "metrics.json", args.seed):
                 continue
             anchor_rgb = np.asarray(Image.open(cdir / "anchor.png").convert("RGB"))
             depth_m = np.load(cdir / "depth.npy")
@@ -275,7 +309,7 @@ def main() -> None:
     bundle = load_memory_generator(device=device, paths=paths)
     for name, cdir in my_cases:
         c_out = out_dir / "cases" / name
-        if (c_out / "metrics.json").is_file():
+        if _finished(c_out / "metrics.json", args.seed):
             continue
         c_out.mkdir(parents=True, exist_ok=True)
         bt_obj = [None]
@@ -344,19 +378,23 @@ def main() -> None:
                     final_frames, anchor_rgb, depth_m, K_norm, poses_c2w, case_name=name, subject_box=sbox_fg
                 )
                 surf_stats["foreground_stabilized"] = True
-            final_frames = align_endpoint_return(final_frames, anchor_rgb, blend_frames=6)
             m_rec = {
+                "protocol": METRIC_PROTOCOL,
+                "seed": args.seed,
+                "arms": ARM_DESCRIPTIONS,
+                "preview": {"file": "bullet_time.mp4", "endpoint_blend_frames": 6, "scored": False},
                 "case": name,
                 "stock": score_video(stock_frames, anchor_rgb, depth_m, K_norm, poses_c2w, None),
                 "freeze_raw": score_video(raw_frames, anchor_rgb, depth_m, K_norm, poses_c2w, None),
-                "freeze_final": score_video(final_frames, anchor_rgb, depth_m, K_norm, poses_c2w, None),
+                "freeze_final": score_video(final_frames, anchor_rgb, depth_m, K_norm, poses_c2w, None, postprocessed=True),
                 "surface_finish": surf_stats,
             }
+            final_frames = align_endpoint_return(final_frames, anchor_rgb, blend_frames=6)
             make_contact_sheet(c_out / f"{name}_comparison.jpg", name, warped_rgb, stock_frames, raw_frames, final_frames, m_rec)
             for vname, arr in (("stock.mp4", stock_frames), ("model_output.mp4", raw_frames), ("bullet_time.mp4", final_frames)):
                 imageio.mimsave(c_out / vname, arr, fps=24, quality=7)
-            (c_out / "metrics.json").write_text(json.dumps(m_rec, indent=2) + "\n")
-            print(f"[bullet w{args.worker_rank:02d}] DONE {name}: {m_rec['stock']} -> {m_rec['freeze_final']}", flush=True)
+            (c_out / "metrics.json").write_text(json.dumps(m_rec, indent=2, allow_nan=False) + "\n")
+            print(f"[bullet w{args.worker_rank:02d}] DONE {name}: stock={m_rec['stock']} raw={m_rec['freeze_raw']}", flush=True)
 
     if args.sp_size > 1 and dist.is_initialized():
         dist.barrier()

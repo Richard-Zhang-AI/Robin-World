@@ -32,9 +32,13 @@ def load_memory_generator(
     paths: ReleasePaths | None = None,
     wbench_backbone_root: str | Path | None = None,
 ) -> Dict[str, Any]:
-    """Load unified Stage2+Memory 33B transformer + Stage0.5 24x VAE (pure LoRA-free BF16)."""
+    """Load unified Stage2+Memory 33B transformer + Stage0.5 24x VAE (merged BF16 transformer)."""
     rel = paths or resolve_release_paths()
     ensure_runtime_paths(backbone_root=wbench_backbone_root)
+
+    backend = os.environ.setdefault("SPATIALWM_H3_ATTENTION", "cudnn").strip().lower()
+    if backend not in {"flash", "cudnn"}:
+        raise ValueError("SPATIALWM_H3_ATTENTION must be flash or cudnn")
 
     from diffusers import AutoencoderKLMiniMaxH3
     from spatialwm_backbone.backends.minimax_h3.artifacts import load_silence_latents
@@ -45,7 +49,7 @@ def load_memory_generator(
         "checkpoint_path": str(rel.backbone_dir),
         "torch_dtype": "bfloat16",
         "local_files_only": True,
-        "attention_backend": os.environ.get("SPATIALWM_H3_ATTENTION", "_native_cudnn"),
+        "attention_backend": "_native_cudnn" if backend == "cudnn" else "flash",
     }
     transformer = load_transformer(cfg, device=dev).transformer
     transformer.eval().requires_grad_(False)

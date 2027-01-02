@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0 AND MIT
 # Adapted from PRoPE (Projective Positional Encoding for Multiview
-# Transformers), MIT, Copyright (c) the PRoPE authors. Modified by SpatialWM
+# Transformers), MIT, Copyright (c) the PRoPE authors. Modified by SolarWM
 # for this backend's attention layout.
 """Torch implementation of the parameter-free LTX-2.5 PRoPE transform.
 

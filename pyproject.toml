@@ -15,35 +15,42 @@ dependencies = [
   "scipy>=1.11.0",
   "pillow>=10.0.0",
   "safetensors>=0.4.3",
-  "diffusers>=0.40.0",
   "addict>=2.4.0",
   "omegaconf>=2.3.0",
   "timm>=1.0.0",
   "einops>=0.7.0",
   "huggingface_hub>=0.34",
-  "imageio>=2.34.0",
+  "imageio[ffmpeg]>=2.34.0",
+  "accelerate>=1.5",
   "opencv-python-headless>=4.8.0",
 ]
 
 [project.optional-dependencies]
 understanding = [
   "transformers==4.57.5",
+  "diffusers==0.36.0",
   "pandas>=2.0.0",
   "pyarrow>=14.0.0",
 ]
 generation = [
   "transformers==5.12.1",
+  "diffusers==0.44.0",
 ]
 
 [tool.setuptools]
 include-package-data = true
+license-files = ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "licenses/*"]
 
 [tool.setuptools.packages.find]
-include = ["spatialwm*"]
+include = ["spatialwm*", "configs.world"]
 
 [tool.setuptools.package-data]
+"configs.world" = ["*.yaml"]
 spatialwm = [
   "csrc/*.cpp",
   "_vendor/*.py",
   "_vendor/**/*",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

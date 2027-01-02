@@ -1,0 +1,10 @@
+MiniMax H3 is licensed under the MiniMax H3 Community License Agreement, Copyright © 2026 MiniMax. All Rights Reserved.
+
+SpatialWM uses a modified MiniMax H3 transformer. The released transformer
+shards incorporate Stage 2 and Memory adapters. The two SpatialWM geometry
+adapters are distributed separately. See the MiniMax H3 Community License
+Agreement and its Acceptable Use Policy for conditions on use and distribution.
+
+The Apache License in this code repository covers the authors' original
+code. Third-party components retain their respective licenses. See
+THIRD_PARTY_NOTICES.md and licenses/ for the component notices and terms.
